@@ -2,7 +2,7 @@ import httpx
 import uuid
 from datetime import datetime, timedelta
 from typing import Optional, Dict, List
-from config import Config
+from app.config import Config
 
 class XUIApi:
     def __init__(self):
