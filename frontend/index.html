@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF=8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=0">
+    <title>VPN панель</title>
+    <link rel="stylesheet" href="style.css">
+    <script src="https://telegram.org/js/telegram-web-app.js"></script>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>VPN панель</h1>
+            <p class="subtitle">Управление ключами</p>
+        </div>
+        <div class="stats-card">
+            <div class="start">
+                <span class="stat-label">Активные ключи</span>
+                <span class="stat-value" id="activeKeys">0</span>
+            </div>
+            <div class="stat">
+                <span class="stat-label">Свободные порты</span>
+                <span class="stat-value" id="availablePorts">0</span>
+            </div>
+        </div>
+        <div class="actions">
+            <button class="btn btn-primary" id="createKeyBtn">Создать ключ</button>
+            <button class="btn btn-secondary" id="refreshBtn">Обновить</button>
+        </div>
+        <div class="key-list" id="keyList">
+            <div class="loading">Загрузка...</div>
+        </div>
+        <div class="info-section">
+            <h3>Как использовать</h3>
+            <ol>
+                <li>Нажмите «Создать ключ»</li>
+                <li>Выберите срок</li>
+                <li>Скопируйте VLESS-ссылку</li>
+                <li>Импортируйте в клиент(V2rayTun, Nekobox, Hiddify)</li>
+            </ol>
+        </div>
+    </div>
+    <div class="modal" id="keyModal">
+        <div class="modal-content">
+            <span class="close">&times;</span>
+            <h2>Новый VPN-ключ</h2>
+            <div class="key-details">
+                <div class="detail-item">
+                    <strong>Порт:</strong>
+                    <span id="modalPort"></span>
+                </div>
+                <div class="datail-item">
+                    <strong>Действителен до:</strong>
+                    <span id="modalExpiry"></span>
+                </div>
+            </div>
+            <div class="connection-string">
+                <label>VLESS-ссылка</label>
+                <textarea id="connectionString" readonly rows="3"></textarea>
+                <button class="btn-copy" onclick="copyConnectionString()">Копировать</button>
+            </div>
+
+            <button class="btn-close" onclick="closeModal()">Закрыть</button>
+        </div>
+    </div>
+    <script src="app.js"></script>
+</body>    
+</html>
