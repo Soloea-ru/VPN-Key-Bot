@@ -175,40 +175,53 @@ async def create_key(request: KeyRequest):
     
 @app.get("/api/available-ports")
 async def get_available_ports_list():
-    """Получить список свободных портов"""
+    """Получить список первых 20 свободных портов"""
     used_ports = await get_used_ports()
     used_set = set(used_ports)
-
+    
     available = []
     for port in range(Config.MIN_PORT, Config.MAX_PORT + 1):
-        if port not in used_set:
+        if Config.is_port_allowed(port) and port not in used_set:
             available.append(port)
             if len(available) >= 20:
                 break
-
-    total = len([p for p in range(Config.MIN_PORT, Config.MAX_PORT +1) if p not in used_set])
-
+    
+    total_allowed = len([p for p in range(Config.MIN_PORT, Config.MAX_PORT + 1) if Config.is_port_allowed(p)])
+    total_available = total_allowed - len([p for p in used_set if Config.is_port_allowed(p)])
+    
     return {
         "min_port": Config.MIN_PORT,
         "max_port": Config.MAX_PORT,
-        "total_available": total,
+        "excluded_ports": list(Config.EXCLUDED_PORTS),
+        "total_allowed_ports": total_allowed,
+        "total_available": total_available,
         "available_ports": available
     }
 
 @app.get("/api/port-status")
 async def get_port_status():
-    """Статистика использования портов"""
+    """Статистика использования портов (с учётом исключённых)"""
     used_ports = await get_used_ports()
-    used_count = len(set(used_ports))
-    total_ports = Config.MAX_PORT - Config.MIN_PORT + 1
-
+    used_set = set(used_ports)
+    
+    total_allowed = 0
+    used_allowed = 0
+    
+    for port in range(Config.MIN_PORT, Config.MAX_PORT + 1):
+        if Config.is_port_allowed(port):
+            total_allowed += 1
+            if port in used_set:
+                used_allowed += 1
+    
     return {
-        "port_range": f"{Config.MIN_PORT}-{Config.MAX_PORT}",
-        "total_ports": total_ports,
-        "used_ports": used_count,
-        "available_ports": total_ports - used_count,
-        "usage_percentage": round((used_count / total_ports) * 100, 2) if total_ports > 0 else 0
+        "port_range": f"{Config.MIN_PORT}-{Config.MAX_PORT} (excluding 1-22, 443)",
+        "excluded_ports": list(Config.EXCLUDED_PORTS),
+        "total_allowed_ports": total_allowed,
+        "used_ports": used_allowed,
+        "available_ports": total_allowed - used_allowed,
+        "usage_percentage": round((used_allowed / total_allowed) * 100, 2) if total_allowed > 0 else 0
     }
+
 
 @app.get("/api/key-status/{telegram_id}")
 async def check_key_status(telegram_id: int):

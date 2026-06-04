@@ -94,6 +94,7 @@ async def deactivate_key(key_id: int):
 
 
 async def get_used_ports():
+    """Получить список всех портов, которые сейчас используются активными ключами"""
     async with AsyncSessionLocal() as session:
         result = await session.execute(
             select(VPNKey.port).where(VPNKey.is_active == True)
@@ -107,7 +108,24 @@ async def get_available_port():
     used_ports_set = set(used_ports)
     
     for port in range(Config.MIN_PORT, Config.MAX_PORT + 1):
-        if port not in used_ports_set:
+        if Config.is_port_allowed(port) and port not in used_ports_set:
             return port
     
     return None
+
+async def get_allowed_ports_list():
+    """Получить список всех разрешённых портов (для информации)"""
+    return Config.get_allowed_ports()
+
+
+async def get_available_ports_count():
+    """Получить количество свободных портов"""
+    used_ports = await get_used_ports()
+    used_set = set(used_ports)
+    
+    available = 0
+    for port in range(Config.MIN_PORT, Config.MAX_PORT + 1):
+        if Config.is_port_allowed(port) and port not in used_set:
+            available += 1
+    
+    return available
