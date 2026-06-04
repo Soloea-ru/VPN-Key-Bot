@@ -16,6 +16,8 @@ class User(Base):
     is_active = Column(Boolean, default=True)
 
 class VPNKey(Base):
+    __tablename__ = 'vpn_keys'  # 👈 ЭТА СТРОКА ОБЯЗАТЕЛЬНА!
+    
     id = Column(Integer, primary_key=True, autoincrement=True)
     user_telegram_id = Column(BigInteger, nullable=False, index=True)
     port = Column(Integer, unique=True, nullable=False)
