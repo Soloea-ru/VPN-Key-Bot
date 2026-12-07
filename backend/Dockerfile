@@ -22,4 +22,4 @@ ENV PYTHONPATH=/app
 
 # Не EXPOSE 8000: это не публичный контракт. Порт виден только docker-сети.
 # WAN-HTTPS — у Caddy :443. Локальный отладочный bind остаётся loopback в main.py.
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--no-access-log"]

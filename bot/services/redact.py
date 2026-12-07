@@ -12,7 +12,10 @@ _SECRET_RE = re.compile(
     r"|(postgresql\+asyncpg://)\S+"
     r"|(\bBOT_TOKEN=)\S+"
     r"|(\bDATABASE_URL=)\S+"
-    r"|(X-Telegram-Init-Data:\s*)\S+",
+    r"|(X-Telegram-Init-Data:\s*)\S+"
+    r"|(https://api\.telegram\.org/bot)[^/\s]+"
+    r"|(\bhash=)[0-9a-fA-F]{64}"
+    r"|(Authorization:\s*Bearer\s+)\S+",
     re.IGNORECASE,
 )
 

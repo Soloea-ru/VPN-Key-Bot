@@ -169,10 +169,17 @@ class HtmlAndLogTests(unittest.TestCase):
         self.assertIn("&lt;", escape_user_text("<script>"))
 
     def test_redact_secrets(self) -> None:
-        text = "PrivateKey = abc\nPresharedKey = def\npostgresql+asyncpg://u:p@h/db\nBOT_TOKEN=zzz"
+        text = (
+            "PrivateKey = abc\nPresharedKey = def\nHeaderProtectionKey = hdr\n"
+            "I1 = camouflage\npostgresql+asyncpg://u:p@h/db\nBOT_TOKEN=zzz\n"
+            "https://api.telegram.org/bot111:SECRET/sendMessage"
+        )
         redacted = redact(text)
         self.assertNotIn("abc", redacted)
         self.assertNotIn("zzz", redacted)
+        self.assertNotIn("hdr", redacted)
+        self.assertNotIn("camouflage", redacted)
+        self.assertNotIn("SECRET", redacted)
         self.assertIn("[redacted]", redacted)
 
     def test_awg_summary_omits_endpoint(self) -> None:

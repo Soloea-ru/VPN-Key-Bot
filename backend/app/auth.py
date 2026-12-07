@@ -87,12 +87,13 @@ def verify_init_data(
 
 def current_user(
     request: Request,
+    config: Annotated[AppConfig, Depends(get_config)],
     x_telegram_init_data: Annotated[str | None, Header()] = None,
-    config: AppConfig | None = None,
 ) -> VerifiedUser:
-    """HMAC до любой БД. Query tg_id / fallback id=1 не читаем."""
-    _ = request.query_params.get("tg_id")
-    cfg = config or get_config()
+    """HMAC до любой БД. Query tg_id / fallback id=1 не читаем. AppConfig не из тела."""
+    if "tg_id" in request.query_params:
+        log.info("ignored query tg_id")
+    cfg = config
     try:
         payload = verify_init_data(
             x_telegram_init_data or "",

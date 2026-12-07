@@ -4,12 +4,11 @@ import logging
 
 from aiogram import Router
 from aiogram.filters import Command
-from aiogram.types import BufferedInputFile, CallbackQuery, Message
+from aiogram.types import CallbackQuery, Message
 from sqlalchemy import func, select
 
 from bot.config import AppConfig
 from bot.db import (
-    get_user,
     get_user_for_update,
     list_pending_users,
     open_access_request,
@@ -18,13 +17,12 @@ from bot.db import (
     session_factory,
     update_status_if,
 )
-from bot.keyboards import remove_reply, request_keyboard, user_keyboard
+from bot.keyboards import remove_reply, request_keyboard, webapp_keyboard
 from bot.models import User
 from bot.services.awg_cli import AwgError
 from bot.services.callbacks import parse_admin_callback
 from bot.services.html_safe import format_request_card
-from bot.services.issuer import IssuerError, issue_slot, revoke_user, server_status
-from bot.services.rate_limit import RateLimiter
+from bot.services.issuer import IssuerError, revoke_user, server_status
 
 log = logging.getLogger(__name__)
 router = Router(name="admin")
@@ -52,16 +50,6 @@ async def _strip_keyboard(callback: CallbackQuery) -> None:
         await callback.message.edit_reply_markup(reply_markup=None)
     except Exception:
         log.info("could not strip inline keyboard")
-
-
-async def _send_conf(message: Message, telegram_id: int, conf: str) -> None:
-    warning = (
-        "Один конфиг = одно устройство. Не пересылайте файл: "
-        "пересылка даёт доступ к VPN. Revoke бьёт в awg0, облако Telegram файл не стирает."
-    )
-    await message.bot.send_message(telegram_id, warning)
-    document = BufferedInputFile(conf.encode("utf-8"), filename=f"awg-{telegram_id}.conf")
-    await message.bot.send_document(chat_id=telegram_id, document=document, caption=warning)
 
 
 @router.callback_query()
@@ -113,8 +101,8 @@ async def on_admin_callback(callback: CallbackQuery, config: AppConfig) -> None:
     if action == "approve":
         await bot.send_message(
             target_id,
-            "Доступ выдан. Нажмите «Получить ключ». Не пересылайте .conf.",
-            reply_markup=user_keyboard(),
+            "Доступ выдан. Откройте приложение.",
+            reply_markup=webapp_keyboard(config.app_url),
         )
     elif action in {"deny", "revoke"}:
         notice = "Доступ отклонён." if action == "deny" else "Доступ отозван."
@@ -205,38 +193,13 @@ async def cmd_revoke(message: Message, config: AppConfig) -> None:
 
 
 @router.message(Command("issue"))
-async def cmd_issue(message: Message, config: AppConfig, limiter: RateLimiter) -> None:
+async def cmd_issue(message: Message, config: AppConfig) -> None:
     if message.from_user is None or not _is_admin(message.from_user.id, config):
         return
-    parts = (message.text or "").split()
-    if len(parts) != 2:
-        await message.answer("Использование: /issue <telegram_id>")
-        return
-    try:
-        target_id = int(parts[1])
-    except ValueError:
-        await message.answer("Только числовой telegram_id, не @username.")
-        return
-    factory = session_factory()
-    async with factory() as session:
-        user = await get_user(session, target_id)
-        if not config.is_admin(target_id) and (user is None or user.status != "approved"):
-            await message.answer("Сначала статус approved.")
-            return
-        try:
-            conf = await issue_slot(session, config, target_id)
-            await session.commit()
-        except IssuerError as exc:
-            await session.rollback()
-            log.warning("issue failed target=%s code=%s", target_id, exc.code)
-            await message.answer("Выпуск не удался.")
-            if limiter.allow_issuer_alert():
-                await limiter.admin_queue.put(
-                    (config.admin_telegram_id, f"issuer error code={exc.code}", None)
-                )
-            return
-    await _send_conf(message, target_id, conf)
-    await message.answer(f"Ключ отправлен {target_id}.")
+    await message.answer(
+        "Выпуск ключа только в Mini App после HMAC. "
+        "Документ в чат не отправляем: файл остаётся в облаке Telegram."
+    )
 
 
 @router.message(Command("admin"))
@@ -255,5 +218,5 @@ async def cmd_dashboard(message: Message, config: AppConfig) -> None:
     if message.from_user is None or not _is_admin(message.from_user.id, config):
         return
     await message.answer(
-        "Дашборд на 127.0.0.1 внутри контейнера backend. Порт 8000 на WAN не публикуется."
+        "Дашборд «Использование» — экран Mini App админа. Порт 8000 на WAN не публикуется."
     )

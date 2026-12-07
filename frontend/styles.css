@@ -1,0 +1,280 @@
+:root {
+  --page: #ebe4d8;
+  --ink: #1b211c;
+  --muted: #6a736c;
+  --shell: #f6f1e8;
+  --paper: #fffdf8;
+  --line: #ddd4c6;
+  --sage: #3f7a4a;
+  --sage-d: #2f5e38;
+  --deny: #8a4a3a;
+  --tg: #2aabee;
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  min-height: 100%;
+  background: var(--page);
+  color: var(--ink);
+}
+
+body {
+  font: 15px/1.45 -apple-system, "Segoe UI", sans-serif;
+}
+
+.screen {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  background: var(--paper);
+}
+
+.wa-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 16px 12px;
+  border-bottom: 1px solid var(--line);
+}
+
+.wa-head b {
+  font-size: 15px;
+  font-weight: 650;
+}
+
+.wa-head span {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.admin-nav {
+  display: flex;
+  gap: 6px;
+  padding: 8px 12px 0;
+}
+
+.admin-nav button {
+  flex: 1;
+  border: 1px solid var(--line);
+  background: var(--shell);
+  color: var(--ink);
+  border-radius: 10px;
+  padding: 8px 6px;
+  font-weight: 650;
+  font-size: 13px;
+}
+
+.admin-nav button.on {
+  background: var(--sage);
+  color: #fff;
+  border-color: var(--sage-d);
+}
+
+.body {
+  flex: 1;
+  overflow: auto;
+  padding: 16px 16px 8px;
+}
+
+.hero {
+  font-family: Georgia, "Iowan Old Style", serif;
+  font-size: 26px;
+  line-height: 1.15;
+  margin: 4px 0 10px;
+  letter-spacing: -0.03em;
+}
+
+.note {
+  color: var(--muted);
+  font-size: 13.5px;
+  margin: 0 0 16px;
+}
+
+.stamp {
+  display: inline-block;
+  border: 1.5px solid var(--sage);
+  color: var(--sage-d);
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 650;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.stamp.wait {
+  border-color: #b59a5a;
+  color: #7a6428;
+}
+
+.stamp.deny {
+  border-color: var(--deny);
+  color: var(--deny);
+}
+
+.wait-mark {
+  width: 88px;
+  height: 88px;
+  margin: 18px auto 12px;
+  border: 2px dashed #c4b89f;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  color: #8a7d62;
+  font-size: 13px;
+  text-align: center;
+}
+
+.person {
+  background: #f3eee4;
+  border-radius: 16px;
+  padding: 14px;
+  margin-bottom: 14px;
+}
+
+.person .name {
+  font-family: Georgia, serif;
+  font-size: 22px;
+  margin: 0 0 4px;
+}
+
+.person .tid {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.person p {
+  margin: 8px 0 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.wide {
+  display: block;
+  width: 100%;
+  text-align: center;
+  padding: 13px 10px;
+  border-radius: 14px;
+  font-weight: 650;
+  font-size: 15px;
+  border: 0;
+  margin-top: 10px;
+}
+
+.wide.ok { background: var(--sage); color: #fff; }
+.wide.no {
+  background: transparent;
+  color: var(--deny);
+  border: 1px solid #e0c8c0;
+}
+.wide.ghost {
+  background: #efe8dc;
+  color: #6a736c;
+}
+
+.cta-wrap { margin: 8px 12px 16px; }
+
+.qr-wrap {
+  text-align: center;
+  background: #f3eee4;
+  border-radius: 18px;
+  padding: 14px 10px 12px;
+  overflow: hidden;
+  max-width: 100%;
+}
+
+.qr-wrap canvas {
+  width: 148px;
+  max-width: 100%;
+  height: auto;
+  background: #fff;
+}
+
+.qr-cap {
+  font-size: 12px;
+  color: var(--muted);
+  margin-top: 8px;
+}
+
+.file {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  margin-top: 12px;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.file > div {
+  min-width: 0;
+}
+
+.file b {
+  display: block;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.file .ext {
+  width: 40px;
+  height: 44px;
+  flex: 0 0 40px;
+  border-radius: 8px;
+  background: #efe8dc;
+  display: grid;
+  place-items: center;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.steps {
+  margin: 12px 0 0;
+  padding-left: 18px;
+  color: var(--ink);
+  font-size: 13.5px;
+}
+
+.steps li { margin: 6px 0; }
+
+.kpi {
+  display: flex;
+  justify-content: space-between;
+  margin: 8px 0 14px;
+}
+
+.kpi div {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.kpi strong {
+  display: block;
+  font-size: 18px;
+  color: var(--ink);
+  font-family: Georgia, serif;
+}
+
+.row {
+  display: flex;
+  justify-content: space-between;
+  font-size: 13px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.chart-box {
+  height: 140px;
+  margin: 8px 0 16px;
+}
+
+.empty {
+  text-align: center;
+  color: var(--muted);
+  padding: 24px 8px;
+}
