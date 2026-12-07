@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import json
 import logging
 import os
+import socket
 import subprocess
 from collections.abc import Sequence
 
@@ -41,6 +43,43 @@ def _argv(config: AppConfig, args: Sequence[str]) -> list[str]:
     return [wrapper, *cmd]
 
 
+def _run_via_sock(
+    sock_path: str,
+    args: Sequence[str],
+    *,
+    input_text: str | None = None,
+    timeout: int = 30,
+) -> str:
+    payload = json.dumps(
+        {"args": list(args), "stdin": input_text or ""},
+        separators=(",", ":"),
+    ).encode("utf-8")
+    sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    sock.settimeout(timeout)
+    try:
+        sock.connect(sock_path)
+        sock.sendall(payload + b"\n")
+        sock.shutdown(socket.SHUT_WR)
+        chunks: list[bytes] = []
+        while True:
+            piece = sock.recv(65536)
+            if not piece:
+                break
+            chunks.append(piece)
+    except OSError as exc:
+        raise AwgError("awg wrapper failed to start") from exc
+    finally:
+        sock.close()
+    try:
+        reply = json.loads(b"".join(chunks).decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise AwgError("awg wrapper failed") from exc
+    if not isinstance(reply, dict) or reply.get("code") != 0:
+        log.warning("awg wrapper failed cmd=%s code=%s", args[0] if args else "", reply.get("code") if isinstance(reply, dict) else "")
+        raise AwgError("awg wrapper failed")
+    return str(reply.get("stdout") or "")
+
+
 def run_awg(
     config: AppConfig,
     args: Sequence[str],
@@ -48,8 +87,16 @@ def run_awg(
     input_text: str | None = None,
     timeout: int = 30,
 ) -> str:
-    argv = _argv(config, args)
+    _argv(config, args)
     log.info("awg wrapper cmd=%s", args[0] if args else "")
+    if config.awg_peer_sock:
+        return _run_via_sock(
+            config.awg_peer_sock,
+            args,
+            input_text=input_text,
+            timeout=timeout,
+        )
+    argv = _argv(config, args)
     try:
         completed = subprocess.run(
             argv,

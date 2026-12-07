@@ -1,0 +1,29 @@
+# systemd-юнит стека Compose. После reboot поднимает postgres+backend+bot+caddy
+# вместе с уже enabled awg-quick@awg0. Не cron, не tmux, не nohup.
+#
+# Установка:
+#   sudo install -m 0644 deploy/vpn-key-bot.service /etc/systemd/system/vpn-key-bot.service
+#   # WorkingDirectory = реальный каталог клона
+#   sudo systemctl daemon-reload
+#   sudo systemctl enable --now docker
+#   sudo systemctl enable awg-quick@awg0
+#   sudo systemctl enable --now vpn-key-bot
+#
+# bootstrap-awg.sh не запускать — awg0 уже живой.
+
+[Unit]
+Description=Telegram VPN Mini App compose stack
+Requires=docker.service
+After=docker.service network-online.target awg-quick@awg0.service awg-peer-proxy.service
+Wants=network-online.target awg-quick@awg0.service awg-peer-proxy.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+WorkingDirectory=/opt/vpn-key-bot
+ExecStart=/usr/bin/docker compose up -d --remove-orphans
+ExecStop=/usr/bin/docker compose down
+TimeoutStartSec=0
+
+[Install]
+WantedBy=multi-user.target

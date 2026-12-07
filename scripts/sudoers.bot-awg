@@ -1,4 +1,5 @@
-# Установить на хосте: visudo -f /etc/sudoers.d/bot-awg
-# Пользователь процесса бота (в образе uid 10001 / bot) может вызвать
-# ТОЛЬКО этот путь. Без произвольного shell, без бинарей awg, без NOPASSWD на все команды.
+# Установить на хосте: visudo -c -f scripts/sudoers.bot-awg
+# затем install в /etc/sudoers.d/bot-awg (см. deploy/install-wrapper.sh).
+# Пользователь bot (uid 10001) — и хостовый прокси сокета, и процессы контейнера
+# с тем же uid. NOPASSWD ТОЛЬКО на этот путь: без shell, без бинарей awg, без ALL.
 bot ALL=(root) NOPASSWD: /usr/local/bin/awg-peer.sh

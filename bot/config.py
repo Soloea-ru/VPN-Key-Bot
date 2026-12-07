@@ -44,6 +44,7 @@ class AppConfig:
     awg_max_devices: int
     awg_server_public_key: str
     awg_peer_wrapper: str
+    awg_peer_sock: str
     awg_use_sudo: bool
     awg_obfuscation_file: str
     app_url: str
@@ -96,6 +97,7 @@ def load_config() -> AppConfig:
         awg_server_public_key=os.environ.get("AWG_SERVER_PUBLIC_KEY", "").strip(),
         awg_peer_wrapper=os.environ.get("AWG_PEER_WRAPPER", "/usr/local/bin/awg-peer.sh").strip()
         or "/usr/local/bin/awg-peer.sh",
+        awg_peer_sock=os.environ.get("AWG_PEER_SOCK", "").strip(),
         awg_use_sudo=use_sudo_raw not in {"0", "false", "no"},
         awg_obfuscation_file=os.environ.get("AWG_OBFUSCATION_FILE", "").strip(),
         app_url=app_url,

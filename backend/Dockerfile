@@ -20,5 +20,6 @@ USER 10001
 ENV PYTHONUNBUFFERED=1
 ENV PYTHONPATH=/app
 
-# Не EXPOSE 8000: это не публичный контракт. Слушаем только loopback контейнера.
-CMD ["uvicorn", "app.main:app", "--host", "127.0.0.1", "--port", "8000"]
+# Не EXPOSE 8000: это не публичный контракт. Порт виден только docker-сети.
+# WAN-HTTPS — у Caddy :443. Локальный отладочный bind остаётся loopback в main.py.
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
