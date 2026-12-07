@@ -14,11 +14,16 @@ from bot.models import AwgPeer, User
 from bot.services import awg_cli
 from bot.services.conf import render_client_conf
 from bot.services.ip_alloc import next_free_ip, parse_live_ips
+from bot.services.obfuscation import extra_interface_lines, parse_server_public_key
 
 log = logging.getLogger(__name__)
 
 ISSUE_LOCK = asyncio.Lock()
 ALLOWED_ISSUE_STATUSES = frozenset({"approved", "admin"})
+MAX_PEERS_PER_USER = 1
+RESERVED_INSTALLER_IPS = frozenset(
+    {"10.9.9.1", "10.9.9.2", "10.9.9.3", "10.9.9.4", "10.9.9.5", "10.9.9.6"}
+)
 
 
 class IssuerError(RuntimeError):
@@ -40,6 +45,126 @@ def _status_allows_issue(user: User | None, config: AppConfig, telegram_id: int)
     return bool(user and user.status in ALLOWED_ISSUE_STATUSES)
 
 
+def _reserved_ips(config: AppConfig, live_ips: set[str], db_ips: set[str]) -> set[str]:
+    return live_ips | db_ips | RESERVED_INSTALLER_IPS | {config.awg_server_address}
+
+
+async def _allocate_ip(
+    session: AsyncSession,
+    config: AppConfig,
+    preferred_ip: str | None = None,
+) -> str:
+    live_ips = parse_live_ips(awg_cli.show_iface(config))
+    db_ips = await active_client_ips(session)
+    reserved = _reserved_ips(config, live_ips, db_ips)
+    if preferred_ip and preferred_ip not in reserved:
+        from bot.services.awg_validate import is_client_ip
+
+        if is_client_ip(preferred_ip):
+            return preferred_ip
+    ip = next_free_ip(reserved)
+    if ip is None:
+        raise IssuerError("pool_exhausted", "no free ip")
+    return ip
+
+
+def _server_pub_and_extras(config: AppConfig) -> tuple[str, list[str]]:
+    show = ""
+    try:
+        show = awg_cli.show_iface(config)
+    except awg_cli.AwgError:
+        log.warning("awg show unavailable for obfuscation")
+    pub = (config.awg_server_public_key or parse_server_public_key(show)).strip()
+    extras = extra_interface_lines(config, show)
+    return pub, extras
+
+
+async def _issue_unlocked(
+    session: AsyncSession,
+    config: AppConfig,
+    telegram_id: int,
+    *,
+    device_label: str | None = None,
+    preferred_ip: str | None = None,
+) -> str:
+    user = await _user_for_update(session, telegram_id)
+    if not _status_allows_issue(user, config, telegram_id):
+        raise IssuerError("forbidden", "not approved")
+    if await active_peer_count(session, telegram_id) >= MAX_PEERS_PER_USER:
+        raise IssuerError("limit", "already has device")
+
+    old_umask = os.umask(0o077)
+    try:
+        private_key = awg_cli.genkey(config)
+        public_key = awg_cli.pubkey_from_private(config, private_key)
+        psk = awg_cli.genpsk(config)
+    finally:
+        os.umask(old_umask)
+
+    ip = await _allocate_ip(session, config, preferred_ip=preferred_ip)
+    try:
+        awg_cli.add_peer(config, public_key, ip, psk)
+        awg_cli.save_iface(config)
+    except awg_cli.AwgError as exc:
+        raise IssuerError("awg_failed", "awg set failed") from exc
+
+    server_pub, extras = _server_pub_and_extras(config)
+    if not server_pub:
+        raise IssuerError("awg_failed", "server public key missing")
+    conf = render_client_conf(
+        config=config,
+        private_key=private_key,
+        address=ip,
+        psk=psk,
+        extra_interface_lines=extras,
+        server_public_key=server_pub,
+    )
+    peer = AwgPeer(
+        telegram_id=telegram_id,
+        slot=1,
+        device_label=device_label,
+        client_public_key=public_key,
+        client_private_key=private_key,
+        preshared_key=psk,
+        client_ip=ip,
+        conf_text=conf,
+        is_active=True,
+    )
+    session.add(peer)
+    await session.flush()
+    log.info("issued peer telegram_id=%s ip=%s", telegram_id, ip)
+    return conf
+
+
+async def _revoke_unlocked(
+    session: AsyncSession,
+    config: AppConfig,
+    telegram_id: int,
+) -> tuple[int, str | None]:
+    peers = await list_active_peers(session, telegram_id)
+    removed = 0
+    last_ip: str | None = None
+    for peer in peers:
+        try:
+            awg_cli.remove_peer(config, peer.client_public_key)
+        except awg_cli.AwgError as exc:
+            raise IssuerError("awg_failed", "awg remove failed") from exc
+        last_ip = peer.client_ip
+        peer.is_active = False
+        peer.conf_text = ""
+        peer.client_private_key = ""
+        peer.preshared_key = None
+        peer.revoked_at = datetime.utcnow()
+        removed += 1
+    if removed:
+        try:
+            awg_cli.save_iface(config)
+        except awg_cli.AwgError as exc:
+            raise IssuerError("awg_failed", "awg save failed") from exc
+        log.info("revoked peers telegram_id=%s count=%s", telegram_id, removed)
+    return removed, last_ip
+
+
 async def issue_slot(
     session: AsyncSession,
     config: AppConfig,
@@ -50,69 +175,9 @@ async def issue_slot(
     """Единственный путь, который возвращает conf. Resend и /issue зовут это."""
     telegram_id = int(telegram_id)
     async with ISSUE_LOCK:
-        user = await _user_for_update(session, telegram_id)
-        if not _status_allows_issue(user, config, telegram_id):
-            raise IssuerError("forbidden", "not approved")
-        if await active_peer_count(session, telegram_id) >= config.awg_max_devices:
-            raise IssuerError("limit", "device limit")
-
-        old_umask = os.umask(0o077)
-        try:
-            private_key = awg_cli.genkey(config)
-            public_key = awg_cli.pubkey_from_private(config, private_key)
-            psk = awg_cli.genpsk(config)
-        finally:
-            os.umask(old_umask)
-
-        live_ips = parse_live_ips(awg_cli.show_iface(config))
-        db_ips = await active_client_ips(session)
-        reserved = live_ips | db_ips | {
-            config.awg_server_address,
-            "10.9.9.1",
-            "10.9.9.2",
-            "10.9.9.3",
-            "10.9.9.4",
-            "10.9.9.5",
-            "10.9.9.6",
-        }
-        ip = next_free_ip(reserved)
-        if ip is None:
-            raise IssuerError("pool_exhausted", "no free ip")
-
-        try:
-            awg_cli.add_peer(config, public_key, ip, psk)
-            awg_cli.save_iface(config)
-        except awg_cli.AwgError as exc:
-            raise IssuerError("awg_failed", "awg set failed") from exc
-
-        conf = render_client_conf(
-            config=config,
-            private_key=private_key,
-            address=ip,
-            psk=psk,
+        return await _issue_unlocked(
+            session, config, telegram_id, device_label=device_label
         )
-        used_slots = {p.slot for p in await list_active_peers(session, telegram_id)}
-        slot = next(
-            (s for s in range(1, config.awg_max_devices + 1) if s not in used_slots),
-            None,
-        )
-        if slot is None:
-            raise IssuerError("limit", "device limit")
-        peer = AwgPeer(
-            telegram_id=telegram_id,
-            slot=slot,
-            device_label=device_label,
-            client_public_key=public_key,
-            client_private_key=private_key,
-            preshared_key=psk,
-            client_ip=ip,
-            conf_text=conf,
-            is_active=True,
-        )
-        session.add(peer)
-        await session.flush()
-        log.info("issued peer telegram_id=%s ip=%s pubkey=%s", telegram_id, ip, public_key)
-        return conf
 
 
 async def resend_conf(
@@ -135,6 +200,26 @@ async def resend_conf(
         return peer.conf_text
 
 
+async def reissue_peer(
+    session: AsyncSession,
+    config: AppConfig,
+    telegram_id: int,
+    *,
+    device_label: str | None = None,
+) -> str:
+    """Снять живой пир и выпустить новый ключ. IP сохраняем, если свободен."""
+    telegram_id = int(telegram_id)
+    async with ISSUE_LOCK:
+        _removed, last_ip = await _revoke_unlocked(session, config, telegram_id)
+        return await _issue_unlocked(
+            session,
+            config,
+            telegram_id,
+            device_label=device_label,
+            preferred_ip=last_ip,
+        )
+
+
 async def revoke_user(
     session: AsyncSession,
     config: AppConfig,
@@ -143,24 +228,7 @@ async def revoke_user(
     """Сначала awg, потом БД. При ошибке awg IP не освобождаем и не врём про успех."""
     telegram_id = int(telegram_id)
     async with ISSUE_LOCK:
-        peers = await list_active_peers(session, telegram_id)
-        removed = 0
-        for peer in peers:
-            try:
-                awg_cli.remove_peer(config, peer.client_public_key)
-            except awg_cli.AwgError as exc:
-                raise IssuerError("awg_failed", "awg remove failed") from exc
-            peer.is_active = False
-            peer.conf_text = ""
-            peer.client_private_key = ""
-            peer.preshared_key = ""
-            peer.revoked_at = datetime.utcnow()
-            removed += 1
-        try:
-            awg_cli.save_iface(config)
-        except awg_cli.AwgError as exc:
-            raise IssuerError("awg_failed", "awg save failed") from exc
-        log.info("revoked peers telegram_id=%s count=%s", telegram_id, removed)
+        removed, _ip = await _revoke_unlocked(session, config, telegram_id)
         return removed
 
 

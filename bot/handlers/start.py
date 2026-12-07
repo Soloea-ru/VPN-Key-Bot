@@ -12,6 +12,7 @@ from bot.db import (
     get_user,
     insert_pending,
     session_factory,
+    upsert_admin,
 )
 from bot.keyboards import admin_keyboard, user_keyboard
 from bot.services.html_safe import format_request_card
@@ -30,6 +31,10 @@ async def cmd_start(message: Message, config: AppConfig, limiter: RateLimiter) -
     first_name = message.from_user.first_name
 
     if config.is_admin(telegram_id):
+        factory = session_factory()
+        async with factory() as session:
+            await upsert_admin(session, telegram_id, username, first_name)
+            await session.commit()
         await message.answer(
             "Вы админ. Id берётся из .env, не из этого сообщения.",
             reply_markup=admin_keyboard(),

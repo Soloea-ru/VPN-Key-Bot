@@ -6,10 +6,13 @@ import re
 _SECRET_RE = re.compile(
     r"(PrivateKey\s*=\s*)\S+"
     r"|(PresharedKey\s*=\s*)\S+"
+    r"|(HeaderProtectionKey\s*=\s*)\S+"
+    r"|(I1\s*=\s*)\S+"
     r"|(vless://)\S+"
     r"|(postgresql\+asyncpg://)\S+"
     r"|(\bBOT_TOKEN=)\S+"
-    r"|(\bDATABASE_URL=)\S+",
+    r"|(\bDATABASE_URL=)\S+"
+    r"|(X-Telegram-Init-Data:\s*)\S+",
     re.IGNORECASE,
 )
 
@@ -17,18 +20,29 @@ _SECRET_RE = re.compile(
 def redact(text: str) -> str:
     if not text:
         return text
-    return _SECRET_RE.sub(lambda m: (m.group(1) or m.group(2) or m.group(3) or m.group(4) or m.group(5) or m.group(6) or "") + "[redacted]", text)
+
+    def _sub(match: re.Match[str]) -> str:
+        prefix = next((group for group in match.groups() if group), "")
+        return prefix + "[redacted]"
+
+    return _SECRET_RE.sub(_sub, text)
 
 
 class RedactingFilter(logging.Filter):
     def filter(self, record: logging.LogRecord) -> bool:
         try:
-            record.msg = redact(str(record.msg))
+            if isinstance(record.msg, str):
+                record.msg = redact(record.msg)
             if record.args:
                 if isinstance(record.args, dict):
-                    record.args = {k: redact(str(v)) for k, v in record.args.items()}
+                    record.args = {
+                        k: redact(v) if isinstance(v, str) else v
+                        for k, v in record.args.items()
+                    }
                 else:
-                    record.args = tuple(redact(str(a)) for a in record.args)
+                    record.args = tuple(
+                        redact(a) if isinstance(a, str) else a for a in record.args
+                    )
         except Exception:
             return True
         return True
