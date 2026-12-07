@@ -17,6 +17,7 @@ from bot.services.awg_validate import is_client_ip, is_wireguard_pubkey, require
 from bot.services.callbacks import parse_admin_callback
 from bot.services.html_safe import escape_user_text, format_request_card
 from bot.services.ip_alloc import next_free_ip, parse_live_ips
+from bot.services.issuer import MAX_PEERS_PER_USER
 from bot.services.rate_limit import RateLimiter
 from bot.services.redact import redact
 from bot.services.status_summary import summarize_awg_show
@@ -63,6 +64,7 @@ class AdminIdTests(unittest.TestCase):
         self.assertIsInstance(cfg.admin_telegram_id, int)
         self.assertTrue(cfg.is_admin(1))
         self.assertFalse(cfg.is_admin(2))
+        self.assertEqual(cfg.awg_max_devices, 1)
 
 
 class CallbackTests(unittest.TestCase):
@@ -153,6 +155,9 @@ class IpAllocTests(unittest.TestCase):
         used = {f"10.9.9.{n}" for n in range(7, 255)}
         self.assertIsNone(next_free_ip(used))
 
+    def test_one_peer_per_user(self) -> None:
+        self.assertEqual(MAX_PEERS_PER_USER, 1)
+
 
 class HtmlAndLogTests(unittest.TestCase):
     def test_id_is_first_line(self) -> None:
@@ -204,14 +209,37 @@ class SourceInvariantTests(unittest.TestCase):
     def _read(self, rel: str) -> str:
         return (ROOT / rel).read_text(encoding="utf-8")
 
-    def test_no_create_key_or_frontend(self) -> None:
-        frontend = ROOT / "frontend"
-        self.assertTrue(not frontend.exists() or not any(frontend.iterdir()))
+    def test_no_create_key_or_lookup(self) -> None:
         main = self._read("backend/app/main.py")
-        self.assertNotIn("create-key", main)
+        self.assertNotIn("/api/create-key", main)
         self.assertNotIn("/api/user/", main)
-        self.assertNotIn("telegram_id", main)
         self.assertNotIn("0.0.0.0", main)
+        self.assertIn("docs_url=None", main)
+        api_js = self._read("frontend/api.js")
+        self.assertNotIn("urlParams", api_js)
+        self.assertNotIn("searchParams", api_js)
+        self.assertNotIn("|| 1", api_js)
+        self.assertNotIn("innerHTML", api_js)
+        self.assertIn("X-Telegram-Init-Data", api_js)
+        self.assertIn("Telegram.WebApp.initData", api_js)
+
+    def test_sql_is_parameterized(self) -> None:
+        hits: list[str] = []
+        needles = ('text(f"', "text(f'", 'execute(f"', "execute(f'", "text(f'''")
+        for path in ROOT.rglob("*.py"):
+            if ".git" in path.parts or "venv" in path.parts or "tests" in path.parts:
+                continue
+            text = path.read_text(encoding="utf-8")
+            for needle in needles:
+                if needle in text:
+                    hits.append(f"{path}:{needle}")
+        self.assertEqual(hits, [])
+        models = self._read("bot/models.py")
+        self.assertIn("TrafficSample", models)
+        self.assertIn("uq_awg_peers_active_user", models)
+        self.assertIn("class AwgPeer", models)
+        self.assertNotIn("VPNKey", models)
+        self.assertNotIn("vpn_keys", models)
 
     def test_compose_variant_b(self) -> None:
         compose = self._read("docker-compose.yml")
@@ -227,6 +255,8 @@ class SourceInvariantTests(unittest.TestCase):
         self.assertIn("POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}", yaml_body)
         self.assertIn('user: "10001:10001"', yaml_body)
         self.assertIn("replicas: 1", yaml_body)
+        self.assertIn("AWG_MAX_DEVICES: ${AWG_MAX_DEVICES:-1}", yaml_body)
+        self.assertNotIn("ports:", yaml_body)
 
     def test_no_shell_true(self) -> None:
         hits = []

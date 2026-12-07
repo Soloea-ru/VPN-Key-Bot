@@ -11,7 +11,17 @@ from bot.services.awg_validate import is_client_ip, is_wireguard_pubkey
 log = logging.getLogger(__name__)
 
 ALLOWED_CMDS = frozenset(
-    {"add", "remove", "save", "show", "show-transfer", "genkey", "pubkey", "genpsk"}
+    {
+        "add",
+        "remove",
+        "save",
+        "show",
+        "show-transfer",
+        "show-handshakes",
+        "genkey",
+        "pubkey",
+        "genpsk",
+    }
 )
 
 
@@ -83,6 +93,10 @@ def show_iface(config: AppConfig) -> str:
 
 def show_transfer(config: AppConfig) -> str:
     return run_awg(config, ["show-transfer"])
+
+
+def show_handshakes(config: AppConfig) -> str:
+    return run_awg(config, ["show-handshakes"])
 
 
 def genkey(config: AppConfig) -> str:

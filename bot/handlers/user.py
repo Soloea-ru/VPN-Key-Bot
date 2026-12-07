@@ -7,15 +7,15 @@ from aiogram.types import BufferedInputFile, Message
 
 from bot.config import AppConfig
 from bot.db import session_factory
-from bot.services.issuer import IssuerError, issue_slot, resend_conf
+from bot.services.issuer import IssuerError, issue_slot, reissue_peer, resend_conf
 from bot.services.rate_limit import RateLimiter
 
 log = logging.getLogger(__name__)
 router = Router(name="user")
 
 HELP_TEXT = (
-    "AmneziaWG: один конфиг = одно устройство, до трёх слотов.\n"
-    "Не пересылайте .conf. Потерян телефон — перевыпустите слот.\n"
+    "AmneziaWG: один конфиг = одно устройство (один пир).\n"
+    "Не копируйте файл на другой телефон. Потерян телефон — перевыпустите ключ.\n"
     "Revoke убивает пир на awg0; история Telegram файл не стирает."
 )
 
@@ -46,7 +46,9 @@ async def on_get_key(message: Message, config: AppConfig, limiter: RateLimiter) 
         except IssuerError as exc:
             await session.rollback()
             if exc.code == "limit":
-                await message.answer("Лимит устройств. Отзовите слот или перевыпустите.")
+                await message.answer(
+                    "Уже есть ключ на одно устройство. Перевыпустите или отзовите текущий."
+                )
                 return
             if exc.code == "forbidden":
                 await message.answer("Нет доступа.")
@@ -98,7 +100,24 @@ async def on_reissue(message: Message, config: AppConfig, limiter: RateLimiter) 
     if not limiter.allow_reissue(telegram_id):
         await message.answer("Слишком часто. Подождите и повторите.")
         return
-    await on_get_key(message, config, limiter)
+    factory = session_factory()
+    async with factory() as session:
+        try:
+            conf = await reissue_peer(session, config, telegram_id)
+            await session.commit()
+        except IssuerError as exc:
+            await session.rollback()
+            if exc.code == "forbidden":
+                await message.answer("Нет доступа.")
+                return
+            log.warning("reissue failed telegram_id=%s code=%s", telegram_id, exc.code)
+            if limiter.allow_issuer_alert():
+                await limiter.admin_queue.put(
+                    (config.admin_telegram_id, f"issuer error code={exc.code}", None)
+                )
+            await message.answer("Не удалось перевыпустить ключ.")
+            return
+    await _deliver_conf(message, conf)
 
 
 @router.message(F.text == "Помощь")

@@ -1,3 +1,5 @@
-"""Движок БД живёт в bot/db.py. Не импортировать этот модуль для health или ключей."""
+"""Движок БД — bot.db. SQLAlchemy echo=False, только параметризованный ORM."""
 
-raise RuntimeError("backend.database is removed; use bot.db")
+from bot.db import configure_engine, get_session, init_db, session_factory
+
+__all__ = ["configure_engine", "get_session", "init_db", "session_factory"]

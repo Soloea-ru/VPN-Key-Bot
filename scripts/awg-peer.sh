@@ -1,6 +1,6 @@
 #!/bin/bash
 # Обёртка dataplane AmneziaWG. Только argv, без shell из Telegram.
-# Разрешены: add | remove | save | show | show-transfer | genkey | pubkey | genpsk
+# Разрешены: add | remove | save | show | show-transfer | show-handshakes | genkey | pubkey | genpsk
 # Запрещён showconf (там PrivateKey сервера).
 set -euo pipefail
 
@@ -67,6 +67,9 @@ case "$cmd" in
     ;;
   show-transfer)
     awg show "$IFACE" transfer
+    ;;
+  show-handshakes)
+    awg show "$IFACE" latest-handshakes
     ;;
   genkey)
     awg genkey

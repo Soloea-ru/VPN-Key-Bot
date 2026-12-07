@@ -6,7 +6,7 @@ from datetime import datetime, timedelta
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
-from bot.models import AccessRequest, AwgPeer, Base, User
+from bot.models import AccessRequest, AwgPeer, Base, TrafficSample, User
 
 # echo=False: bound-параметры (ключи, conf) не должны попадать в логи.
 _engine = None
@@ -52,6 +52,36 @@ async def get_user_for_update(session: AsyncSession, telegram_id: int) -> User |
     return result.scalar_one_or_none()
 
 
+async def upsert_admin(
+    session: AsyncSession,
+    telegram_id: int,
+    username: str | None,
+    first_name: str | None,
+) -> User:
+    user = await get_user(session, telegram_id)
+    now = datetime.utcnow()
+    if user is None:
+        user = User(
+            telegram_id=int(telegram_id),
+            username=username,
+            first_name=first_name,
+            status="admin",
+            decided_at=now,
+            decided_by=int(telegram_id),
+        )
+        session.add(user)
+        await session.flush()
+        return user
+    user.username = username if username is not None else user.username
+    user.first_name = first_name if first_name is not None else user.first_name
+    user.status = "admin"
+    if user.decided_at is None:
+        user.decided_at = now
+        user.decided_by = int(telegram_id)
+    await session.flush()
+    return user
+
+
 async def insert_pending(
     session: AsyncSession,
     telegram_id: int,
@@ -69,6 +99,32 @@ async def insert_pending(
     session.add(request)
     await session.flush()
     return user
+
+
+async def ensure_user_from_initdata(
+    session: AsyncSession,
+    *,
+    telegram_id: int,
+    username: str | None,
+    first_name: str | None,
+    is_admin: bool,
+) -> tuple[User, bool]:
+    """Создать pending при первом заходе Mini App. Вторая заявка не создаётся.
+
+    Возвращает (user, created_pending).
+    """
+    telegram_id = int(telegram_id)
+    if is_admin:
+        return await upsert_admin(session, telegram_id, username, first_name), False
+    user = await get_user(session, telegram_id)
+    if user is None:
+        return await insert_pending(session, telegram_id, username, first_name), True
+    if username is not None:
+        user.username = username
+    if first_name is not None:
+        user.first_name = first_name
+    await session.flush()
+    return user, False
 
 
 async def update_status_if(
@@ -128,6 +184,11 @@ async def list_pending_users(session: AsyncSession) -> list[User]:
     return list(result.scalars().all())
 
 
+async def list_users(session: AsyncSession) -> list[User]:
+    result = await session.execute(select(User).order_by(User.created_at.desc()))
+    return list(result.scalars().all())
+
+
 async def active_client_ips(session: AsyncSession) -> set[str]:
     result = await session.execute(select(AwgPeer.client_ip).where(AwgPeer.is_active.is_(True)))
     return set(result.scalars().all())
@@ -149,6 +210,46 @@ async def list_active_peers(session: AsyncSession, telegram_id: int) -> list[Awg
             AwgPeer.telegram_id == int(telegram_id),
             AwgPeer.is_active.is_(True),
         )
+    )
+    return list(result.scalars().all())
+
+
+async def get_peer_by_public_key(session: AsyncSession, public_key: str) -> AwgPeer | None:
+    result = await session.execute(
+        select(AwgPeer).where(AwgPeer.client_public_key == public_key)
+    )
+    return result.scalar_one_or_none()
+
+
+async def add_traffic_sample(
+    session: AsyncSession,
+    *,
+    peer_id: int | None,
+    telegram_id: int | None,
+    peer_public_key: str | None,
+    rx_bytes: int,
+    tx_bytes: int,
+    handshake_unix: int | None,
+) -> TrafficSample:
+    sample = TrafficSample(
+        ts=datetime.utcnow(),
+        peer_id=peer_id,
+        telegram_id=int(telegram_id) if telegram_id is not None else None,
+        peer_public_key=peer_public_key,
+        rx_bytes=int(rx_bytes),
+        tx_bytes=int(tx_bytes),
+        handshake_unix=int(handshake_unix) if handshake_unix is not None else None,
+    )
+    session.add(sample)
+    await session.flush()
+    return sample
+
+
+async def list_traffic_since(session: AsyncSession, since: datetime) -> list[TrafficSample]:
+    result = await session.execute(
+        select(TrafficSample)
+        .where(TrafficSample.ts >= since)
+        .order_by(TrafficSample.ts.asc(), TrafficSample.id.asc())
     )
     return list(result.scalars().all())
 

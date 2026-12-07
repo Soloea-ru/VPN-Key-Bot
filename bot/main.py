@@ -9,6 +9,7 @@ from threading import Thread
 from aiogram import Bot, Dispatcher
 from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ParseMode
+from aiogram.types import MenuButtonWebApp, WebAppInfo
 
 from bot.config import AppConfig, load_config
 from bot.db import configure_engine, init_db, open_access_request, save_admin_message_id, session_factory
@@ -87,6 +88,13 @@ async def run(config: AppConfig) -> None:
         token=config.bot_token,
         default=DefaultBotProperties(parse_mode=None),
     )
+    if config.app_url:
+        await bot.set_chat_menu_button(
+            menu_button=MenuButtonWebApp(
+                text="Открыть",
+                web_app=WebAppInfo(url=config.app_url),
+            )
+        )
     dp = Dispatcher()
     dp["config"] = config
     dp["limiter"] = limiter

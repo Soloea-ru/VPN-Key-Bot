@@ -45,6 +45,10 @@ class AppConfig:
     awg_server_public_key: str
     awg_peer_wrapper: str
     awg_use_sudo: bool
+    awg_obfuscation_file: str
+    app_url: str
+    initdata_max_age: int
+    traffic_interval: int
     health_host: str
     health_port: int
     new_requests_per_hour: int
@@ -56,12 +60,26 @@ class AppConfig:
     def is_admin(self, user_id: int) -> bool:
         return int(user_id) == self.admin_telegram_id
 
+    def cors_origins(self) -> list[str]:
+        origin = (self.app_url or "").strip().rstrip("/")
+        if not origin or origin == "*":
+            return []
+        return [origin]
+
+
+_loaded: AppConfig | None = None
+
 
 def load_config() -> AppConfig:
     admin_id = load_admin_id()
     mtu = int(os.environ.get("AWG_MTU", "1280") or "1280")
-    max_devices = int(os.environ.get("AWG_MAX_DEVICES", "3") or "3")
+    max_devices = int(os.environ.get("AWG_MAX_DEVICES", "1") or "1")
+    if max_devices != 1:
+        max_devices = 1
     use_sudo_raw = os.environ.get("AWG_USE_SUDO", "1").strip().lower()
+    app_url = os.environ.get("APP_URL", "").strip()
+    if app_url == "*":
+        app_url = ""
     return AppConfig(
         bot_token=_require("BOT_TOKEN"),
         admin_telegram_id=admin_id,
@@ -79,6 +97,10 @@ def load_config() -> AppConfig:
         awg_peer_wrapper=os.environ.get("AWG_PEER_WRAPPER", "/usr/local/bin/awg-peer.sh").strip()
         or "/usr/local/bin/awg-peer.sh",
         awg_use_sudo=use_sudo_raw not in {"0", "false", "no"},
+        awg_obfuscation_file=os.environ.get("AWG_OBFUSCATION_FILE", "").strip(),
+        app_url=app_url,
+        initdata_max_age=int(os.environ.get("INITDATA_MAX_AGE_SECONDS", "86400") or "86400"),
+        traffic_interval=int(os.environ.get("TRAFFIC_INTERVAL_SECONDS", "60") or "60"),
         health_host=os.environ.get("HEALTH_HOST", "127.0.0.1").strip() or "127.0.0.1",
         health_port=int(os.environ.get("HEALTH_PORT", "8080") or "8080"),
         new_requests_per_hour=int(os.environ.get("NEW_REQUESTS_PER_HOUR", "20") or "20"),
@@ -87,3 +109,15 @@ def load_config() -> AppConfig:
         admin_message_interval=float(os.environ.get("ADMIN_MESSAGE_INTERVAL", "3") or "3"),
         callback_cache_time=int(os.environ.get("CALLBACK_CACHE_TIME", "1") or "1"),
     )
+
+
+def get_config() -> AppConfig:
+    global _loaded
+    if _loaded is None:
+        _loaded = load_config()
+    return _loaded
+
+
+def reset_config() -> None:
+    global _loaded
+    _loaded = None
