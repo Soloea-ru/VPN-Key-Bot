@@ -1,243 +1,89 @@
-# VPN Telegram Bot with 3X-UI
+# VPN-Key-Bot
 
-Telegram бот с Mini App для управления VPN ключами через панель 3X-UI.
-Поддерживает порты **10-2000**, протокол **Vless + Reality**, базу данных **PostgreSQL**.
+Telegram-бот с allowlist: выдаёт пиры **AmneziaWG** в личку. Mini App 3X-UI и `POST /api/create-key` **удалены** — HTTP больше не выпускает ключи.
 
-- [Компоненты](#компоненты)
-- [Технологии](#технологии)
-- [Установка](#установка)
-- [Настройка](#настройка)
+- [Что это](#что-это)
+- [Безопасность](#безопасность)
 - [Запуск](#запуск)
-- [API Endpoints](#api-endpoints)
 - [Переменные окружения](#переменные-окружения)
-- [Структура проекта](#структура-проекта)
-- [Лицензия](#лицензия)
+- [Обёртка awg (вариант B)](#обёртка-awg-вариант-b)
+- [Что остаётся оператору](#что-остаётся-оператору)
 
-## Компоненты:
-- **Telegram Bot** - открывает Mini App, обрабатывает команды
-- **Fast API Backend** - REST API для управления ключами
-- **PostgreSQL** - хранение пользователей и ключей
-- **3X-UI** - управление VLESS + Reality подключениями
+## Что это
 
----
+| Компонент | Роль |
+| --------- | ---- |
+| `bot/` | aiogram 3, long polling, единственный путь к `.conf` |
+| `scripts/awg-peer.sh` | argv-обёртка `awg` (без `showconf`, без `shell=True`) |
+| `postgres` | внутренняя сеть Compose, порт 5432 на хост не публикуется |
+| `backend/` | заглушка health на `127.0.0.1` внутри контейнера, без lookup-by-id |
 
-## Технологии
+Пользовательский `telegram_id` всегда берётся из `from_user.id`. Чужой id — только в админских `approve:` / `/issue` / `/revoke` после проверки `ADMIN_TELEGRAM_ID`.
 
-| Компонент | Технология | Версия |
-| --------- | ---------- | ------ |
-| Backend | FastAPI | 0.136.3 |
-| Bot | Aiogram | 3.28.2 |
-| Database | PostgreSQL | 15 |
-| ORM | SQLAlchemy | 2.0.50 |
-| HTTP Client | httpx | 0.28.1 |
-| Container | Docker | 24+ |
-| | | |
+## Безопасность
 
----
+Compose по умолчанию — **вариант B**: non-root `USER 10001`, без `privileged`, без `network_mode: host`, без `cap_add: NET_ADMIN`, без bind всего `awg0.conf`.
 
-## Установка 
+- `ADMIN_TELEGRAM_ID` обязателен и разбирается как `int` при старте; пустое/нечисловое значение — exit 1. Сравнение только int. Нет «первый `/start` = админ», нет `/promote`, нет админа по `@username`.
+- SQLAlchemy `echo=False`. В логах нет `PrivateKey`, `PresharedKey`, `BOT_TOKEN`, `DATABASE_URL`, сырого `awg showconf`.
+- Пароль Postgres только из `.env`, не `vpn_pass`. `BOT_TOKEN`, `ADMIN_TELEGRAM_ID`, `DATABASE_URL`, `AWG_ENDPOINT` обязательны в Compose.
+- Дашборд/health не слушают `0.0.0.0` на хосте. Порты `5432` и `8000` на WAN не публикуются.
+- Issuer — единственная функция, которая возвращает conf. Resend и `/issue` идут через него и перечитывают `status=approved`. Revoke сначала снимает пир с `awg`, затем затирает `conf_text` / ключи в БД.
+- Host-net + `NET_ADMIN` — **не** продакшен-Compose. Если когда-нибудь понадобится для первого подъёма — это временное исключение, не этот файл.
 
-### 1. Клонирование репозитория
+Админ один раз жмёт `/start`, чтобы ЛС доходили. Числовой id всё равно из `.env`, не из этого сообщения. Id в git не кладём.
 
-```bash
-
-git clone http://github.com/
-cd vpn-telegram-bot
-
-```
-
-### 2. Настройка переменных окружения
-
-Скопируйте пример конфигурации
+## Запуск
 
 ```bash
-
 cp .env.example .env
-
+# заполните BOT_TOKEN, ADMIN_TELEGRAM_ID, POSTGRES_PASSWORD, DATABASE_URL, AWG_ENDPOINT
+docker compose up --build -d
+docker compose logs -f bot
 ```
 
-Отредактируйте **.env** (см.раздел Переменные окружения)
-
-### 3. Запуск через Docker
+Проверка, что секреты не зашиты в render Compose:
 
 ```bash
-
-docker-compose up --build -d
-
+docker compose config | grep -E 'vpn_pass|5432:5432|8000:8000|NET_ADMIN|network_mode: host' && echo FAIL || echo OK
 ```
 
-### 4. Проверка работы
+Локальные инварианты:
 
 ```bash
-
-# Проверить статус контейнеров
-docker-compose ps
-
-# Посмотреть логи
-docker-compose logs -f
-
-# API доступно по адресу
-curl http://localhost:8000/
-
+python -m unittest discover -s tests -v
 ```
 
-## Настройка
-
-### 3X-UI Panel
-
-1. Установите 3X-UI на сервер
-2. Создайте API токен: **Settings** -> **Security** -> **API Token**
-3. Убедитесь, что порты 10-2000 открыты
-
-### Telegram Bot
-
-1. Создайте бота у @BotFather
-2. Получите **BOT_TOKEN**
-3. Настройте WebApp URL: /setdomain -> https://your-domain.com
-
-## Запуск 
-
-### Локальная разработка (без Docker)
-
-```bash
-
-# Создать виртуальное окружение
-python -m venv venv
-source venv/bin/activate # Linux/Mac
-venv\Scripts\activate    # Windows
-
-# Установить зависимости
-pip install -r backend/requirements.txt
-pip install -r bot/requtirements.txt
-
-# Запустить бэкенд
-cd backend
-uvicorn app.main:app --reload --port 8000
-
-# Запустить бота (в другом треминале)
-cd bot
-python bot.py
-
-```
-
-### Production (Docker)
-
-```bash
-
-# Собрать и запустить
-docker-compose up --build -d
-
-# Остановить
-docker-compose down
-
-# Перезапустить
-docker-compose restart
-
-# Просмотр логов
-docker-compose logs -f backend
-docker-compose logs -f bot
-
-```
-
-## API Endpoints
-
-| Метод | Enpoint | Описание |
-| ----- | ------- | -------- |
-| GET | / | Проверка работы API |
-| GET | /api/user/{telegram_id} | Информация о пользователе |
-| GET | /api/create-key | Создать VPN ключ |
-| GET | /api/available-ports | Список свободных портов |
-| GET | /api/port-status | Статистика портов |
-| GET | /api/key-status/{telegram_id} | Статус ключей |
-
-### Пример запроса на создание ключа
-
-```bash
-
-curl -X POST http://localhost:8000/api/create-key \
-    - H "Content-Type: application/json" \
-    -d '{"telegram_id": 123456789, "days": 30, "traffic_gb": 100}'
-
-```
-
-### Пример ответа
-
-```json
-
-{
-    "success": true,
-    "message": "VPN ключ создан на порту 443",
-    "connection_string": "vless://uuid@server.com:443?...",
-    "port": 443,
-    "expires_at": "2025-01-15T12:00:00"
-}
-
-```
+Не импортируйте `backend/app/main.py` «для health» бота. Health бота — `GET /health` на `127.0.0.1` внутри контейнера бота.
 
 ## Переменные окружения
 
-## Структура проекта
+См. `.env.example` (только плейсхолдеры). Спецсимволы пароля в `DATABASE_URL` нужно URL-кодировать. Не коммитьте `.env`.
 
-```
+Если этот стек **когда-либо** крутился на публичном VPS со старым Compose (`vpn_pass`, `:5432`, `:8000`) — смените пароль Postgres, пароль панели 3X-UI и любые выпущенные UUID VLESS.
 
-vpn-telegram-bot/
-├── backend/
-│   ├── app/
-│   │   ├── __init__.py
-│   │   ├── main.py          # FastAPI endpoints
-│   │   ├── models.py        # SQLAlchemy models
-│   │   ├── database.py      # Database operations
-│   │   ├── xui_api.py       # 3X-UI API client
-│   │   └── config.py        # Configuration
-│   ├── Dockerfile
-│   └── requirements.txt
-├── bot/
-│   ├── bot.py               # Telegram bot
-│   ├── Dockerfile
-│   └── requirements.txt
-├── frontend/
-│   ├── index.html           # Mini App
-│   ├── style.css            # Styles
-│   └── app.js               # Frontend logic
-├── docker-compose.yml
-├── .env
-├── .gitignore
-└── README.md
+## Обёртка awg (вариант B)
 
-```
+На VPS (не этим PR):
+
+1. Скопировать `scripts/awg-peer.sh` в `/usr/local/bin/awg-peer.sh` (`root:root`, `0755`). Пользователь бота файл не пишет.
+2. Подключить `scripts/sudoers.bot-awg` через `visudo`: только `NOPASSWD` на этот путь, без `/bin/bash`, без `awg`/`awg-quick`, без `ALL`.
+3. Обфускацию клиента брать из `awg show` или урезанного drop-in, **не** читать серверный `PrivateKey` из `awg0.conf` в логи бота.
+
+Команды обёртки: `add` `remove` `save` `show` `show-transfer` `genkey` `pubkey` `genpsk`. `showconf` отвергается.
+
+PSK в обёртку идёт через stdin, не через argv (`ps`). AllowedIPs пира на сервере — `10.9.9.N/32`, не `0.0.0.0/0`. Подсеть клиентов: `10.9.9.7–254` (`.1` сервер, `.2–.6` installer).
+
+## Что остаётся оператору
+
+Этот репозиторий **не** меняет живой VPS и **не** ходит в BotFather.
+
+- **Файрвол:** с WAN только SSH с IP админа и UDP **39743**. Закрыть 5432, 8000, панель 3X-UI, если торчит. То же на IPv6. Проверять туннель с сотовой, не только с LAN VPS.
+- **BotFather:** `/setjoingroups` off (бот только в ЛС).
+- **Текст пользователю:** не пересылать `.conf`; revoke убивает пир на `awg0`, облако Telegram файл не стирает.
+- **Роль БД:** в v1 приложение владеет схемой (`create_all`). Выделенная DML-only роль без `SUPERUSER` — следующий шаг на VPS.
+- **Связка контейнер → хостовый `awg0`:** без host-net процесс в контейнере сам не увидит интерфейс хоста. Нужна установленная на хосте обёртка + sudoers. Это не делается этим PR.
 
 ## Лицензия
 
-MIT License
-
-## Автор
-
-@soloea
-
-```
-
-## Создаем `.env.example` (шаблон без секретов)
-
-### Файл: `C:\vpn-bot\.env.example`
-
-```env
-# Database
-DATABASE_URL=postgresql+asyncpg://vpn_user:vpn_pass@postgres:5432/vpn_db
-
-# 3X-UI Panel
-XUI_URL=http://your-server-ip:54321
-XUI_API_TOKEN=your_api_token_here
-XUI_USERNAME=admin
-XUI_PASSWORD=your_password
-
-# Telegram Bot
-BOT_TOKEN=your_bot_token_from_botfather
-
-# App URL
-APP_URL=http://localhost:8000
-
-# Port Range
-MIN_PORT=10
-MAX_PORT=2000
-
-```
+MIT. Автор @soloea

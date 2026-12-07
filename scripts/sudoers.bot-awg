@@ -1,0 +1,4 @@
+# Установить на хосте: visudo -f /etc/sudoers.d/bot-awg
+# Пользователь процесса бота (в образе uid 10001 / bot) может вызвать
+# ТОЛЬКО этот путь. Без произвольного shell, без бинарей awg, без NOPASSWD на все команды.
+bot ALL=(root) NOPASSWD: /usr/local/bin/awg-peer.sh
