@@ -256,7 +256,10 @@ class SourceInvariantTests(unittest.TestCase):
         self.assertIn('user: "10001:10001"', yaml_body)
         self.assertIn("replicas: 1", yaml_body)
         self.assertIn("AWG_MAX_DEVICES: ${AWG_MAX_DEVICES:-1}", yaml_body)
-        self.assertNotIn("ports:", yaml_body)
+        self.assertIn("443:443", yaml_body)
+        self.assertIn("80:80", yaml_body)
+        self.assertNotIn("5432:5432", yaml_body)
+        self.assertNotIn("8000:8000", yaml_body)
 
     def test_no_shell_true(self) -> None:
         hits = []

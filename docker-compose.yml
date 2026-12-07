@@ -1,5 +1,6 @@
 # Вариант B: без privileged, без host-net, без NET_ADMIN, без bind awg0.conf.
-# Postgres и API не публикуются на WAN. Пароль только из env, без зашитого дефолта.
+# Postgres и FastAPI на WAN не публикуются. Наружу только Caddy :80/:443.
+# Пароль только из env, без зашитого дефолта. restart: unless-stopped у всех.
 
 services:
   postgres:
@@ -12,6 +13,11 @@ services:
     volumes:
       - postgres_data:/var/lib/postgresql/data
     restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-vpn_user} -d ${POSTGRES_DB:-vpn_db}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
     # Том PGDATA в образе — режим 700 (файлы 600). Не публиковать 5432.
 
   backend:
@@ -28,7 +34,7 @@ services:
       BOT_TOKEN: ${BOT_TOKEN:?set BOT_TOKEN in .env}
       ADMIN_TELEGRAM_ID: ${ADMIN_TELEGRAM_ID:?set ADMIN_TELEGRAM_ID in .env}
       DATABASE_URL: ${DATABASE_URL:?set DATABASE_URL in .env}
-      APP_URL: ${APP_URL:-}
+      APP_URL: ${APP_URL:?set APP_URL in .env}
       AWG_ENDPOINT: ${AWG_ENDPOINT:?set AWG_ENDPOINT in .env}
       AWG_INTERFACE: ${AWG_INTERFACE:-awg0}
       AWG_SUBNET: ${AWG_SUBNET:-10.9.9.0/24}
@@ -38,18 +44,31 @@ services:
       AWG_MAX_DEVICES: ${AWG_MAX_DEVICES:-1}
       AWG_SERVER_PUBLIC_KEY: ${AWG_SERVER_PUBLIC_KEY:-}
       AWG_PEER_WRAPPER: ${AWG_PEER_WRAPPER:-/usr/local/bin/awg-peer.sh}
-      AWG_USE_SUDO: ${AWG_USE_SUDO:-1}
+      AWG_PEER_SOCK: ${AWG_PEER_SOCK:-/run/awg-peer/awg-peer.sock}
+      AWG_USE_SUDO: "0"
       AWG_OBFUSCATION_FILE: ${AWG_OBFUSCATION_FILE:-}
       INITDATA_MAX_AGE_SECONDS: ${INITDATA_MAX_AGE_SECONDS:-86400}
       TRAFFIC_INTERVAL_SECONDS: ${TRAFFIC_INTERVAL_SECONDS:-60}
     volumes:
-      - ./scripts/awg-peer.sh:/usr/local/bin/awg-peer.sh:ro
+      - /run/awg-peer:/run/awg-peer:ro
     depends_on:
-      - postgres
+      postgres:
+        condition: service_healthy
     restart: unless-stopped
-    # API слушает 127.0.0.1 внутри контейнера. WAN-публикации 8000 нет.
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')",
+        ]
+      interval: 10s
+      timeout: 3s
+      retries: 10
     deploy:
       replicas: 1
+    # uvicorn слушает порт контейнера; WAN-публикации 8000 нет. HTTPS — у Caddy.
 
   bot:
     build:
@@ -65,7 +84,7 @@ services:
       BOT_TOKEN: ${BOT_TOKEN:?set BOT_TOKEN in .env}
       ADMIN_TELEGRAM_ID: ${ADMIN_TELEGRAM_ID:?set ADMIN_TELEGRAM_ID in .env}
       DATABASE_URL: ${DATABASE_URL:?set DATABASE_URL in .env}
-      APP_URL: ${APP_URL:-}
+      APP_URL: ${APP_URL:?set APP_URL in .env}
       AWG_ENDPOINT: ${AWG_ENDPOINT:?set AWG_ENDPOINT in .env}
       AWG_INTERFACE: ${AWG_INTERFACE:-awg0}
       AWG_SUBNET: ${AWG_SUBNET:-10.9.9.0/24}
@@ -75,16 +94,40 @@ services:
       AWG_MAX_DEVICES: ${AWG_MAX_DEVICES:-1}
       AWG_SERVER_PUBLIC_KEY: ${AWG_SERVER_PUBLIC_KEY:-}
       AWG_PEER_WRAPPER: ${AWG_PEER_WRAPPER:-/usr/local/bin/awg-peer.sh}
-      AWG_USE_SUDO: ${AWG_USE_SUDO:-1}
+      AWG_PEER_SOCK: ${AWG_PEER_SOCK:-/run/awg-peer/awg-peer.sock}
+      AWG_USE_SUDO: "0"
       AWG_OBFUSCATION_FILE: ${AWG_OBFUSCATION_FILE:-}
     volumes:
-      - ./scripts/awg-peer.sh:/usr/local/bin/awg-peer.sh:ro
+      - /run/awg-peer:/run/awg-peer:ro
     depends_on:
-      - postgres
+      postgres:
+        condition: service_healthy
     restart: unless-stopped
     deploy:
       replicas: 1
 
+  caddy:
+    image: caddy:2-alpine
+    container_name: vpn_caddy
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      APP_HOST: ${APP_HOST:?set APP_HOST in .env}
+      CADDY_EMAIL: ${CADDY_EMAIL:-}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    # Если 443 занят MTProxy — не поднимать Caddy, пока нет отдельного hostname/Tunnel.
+    # Mini App Telegram ждёт 443; другой HTTPS-порт не подойдёт.
+
 volumes:
   postgres_data:
     driver: local
+  caddy_data:
+  caddy_config:

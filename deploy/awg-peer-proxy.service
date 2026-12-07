@@ -1,0 +1,21 @@
+# Хостовый прокси UNIX-сокета → sudo /usr/local/bin/awg-peer.sh.
+# Контейнеры без privileged/host-net/NET_ADMIN ходят в сокет, не в awg0 напрямую.
+# Пользователь bot (uid 10001) вызывает обёртку только через sudoers.
+
+[Unit]
+Description=AmneziaWG peer wrapper proxy (sudoers)
+After=awg-quick@awg0.service
+Wants=awg-quick@awg0.service
+
+[Service]
+Type=simple
+User=bot
+Group=bot
+RuntimeDirectory=awg-peer
+RuntimeDirectoryMode=0750
+UMask=0077
+ExecStart=/usr/bin/python3 /opt/vpn-key-bot/scripts/awg-peer-proxy.py --socket /run/awg-peer/awg-peer.sock
+Restart=unless-stopped
+
+[Install]
+WantedBy=multi-user.target

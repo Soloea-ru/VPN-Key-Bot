@@ -1,0 +1,25 @@
+# HTTPS для Telegram Mini App. Сертификат Let's Encrypt по APP_HOST.
+# Тела запросов и заголовок initData в лог не пишем.
+{
+	email {$CADDY_EMAIL:acme@localhost}
+}
+
+{$APP_HOST} {
+	encode gzip
+	reverse_proxy backend:8000
+
+	header {
+		-Server
+		X-Content-Type-Options nosniff
+		Referrer-Policy no-referrer
+	}
+
+	log {
+		format filter {
+			wrap json
+			fields {
+				request>headers delete
+			}
+		}
+	}
+}
