@@ -14,7 +14,7 @@ from bot.db import (
     session_factory,
     upsert_admin,
 )
-from bot.keyboards import admin_keyboard, user_keyboard
+from bot.keyboards import webapp_keyboard
 from bot.services.html_safe import format_request_card
 from bot.services.rate_limit import RateLimiter
 
@@ -36,8 +36,8 @@ async def cmd_start(message: Message, config: AppConfig, limiter: RateLimiter) -
             await upsert_admin(session, telegram_id, username, first_name)
             await session.commit()
         await message.answer(
-            "Вы админ. Id берётся из .env, не из этого сообщения.",
-            reply_markup=admin_keyboard(),
+            "Вы админ. Откройте Mini App из меню. Id берётся из .env, не из этого сообщения.",
+            reply_markup=webapp_keyboard(config.app_url),
         )
         return
 
@@ -59,28 +59,46 @@ async def cmd_start(message: Message, config: AppConfig, limiter: RateLimiter) -
                 return
             await insert_pending(session, telegram_id, username, first_name)
             await session.commit()
-            await message.answer("Заявка отправлена админу. Доступ ещё не выдан.")
+            await message.answer(
+                "Заявка отправлена админу. Доступ ещё не выдан. Статус — в Mini App.",
+                reply_markup=webapp_keyboard(config.app_url),
+            )
             card = format_request_card(telegram_id, username, first_name)
             await limiter.admin_queue.put((config.admin_telegram_id, card, telegram_id))
             return
 
         if user.status == "pending":
-            await message.answer("Доступ ещё не выдан. Админ получит заявку.")
+            await message.answer(
+                "Доступ ещё не выдан. Статус — в Mini App.",
+                reply_markup=webapp_keyboard(config.app_url),
+            )
             return
         if user.status == "approved":
-            await message.answer("Доступ уже есть.", reply_markup=user_keyboard())
+            await message.answer(
+                "Доступ уже есть. Откройте Mini App — там QR и файл .conf.",
+                reply_markup=webapp_keyboard(config.app_url),
+            )
             return
         if user.status == "denied":
             if denied_cooldown_active(user, limiter.denied_cooldown_hours):
-                await message.answer("Доступ отклонён. Попробуйте позже.")
+                await message.answer(
+                    "Доступ отклонён. Попробуйте позже.",
+                    reply_markup=webapp_keyboard(config.app_url),
+                )
                 return
             user.status = "pending"
             user.decided_at = None
             await session.commit()
-            await message.answer("Заявка отправлена админу.")
+            await message.answer(
+                "Заявка отправлена админу. Статус — в Mini App.",
+                reply_markup=webapp_keyboard(config.app_url),
+            )
             card = format_request_card(telegram_id, username, first_name)
             await limiter.admin_queue.put((config.admin_telegram_id, card, telegram_id))
             return
         if user.status == "revoked":
-            await message.answer("Доступ отозван.")
+            await message.answer(
+                "Доступ отозван.",
+                reply_markup=webapp_keyboard(config.app_url),
+            )
             return

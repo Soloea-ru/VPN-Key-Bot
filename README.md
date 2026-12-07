@@ -14,7 +14,7 @@ Telegram Mini App с allowlist: выдаёт **один** пир AmneziaWG на 
 
 | Компонент | Роль |
 | --------- | ---- |
-| `frontend/api.js` | HMAC-клиент Mini App: заголовок `X-Telegram-Init-Data`, без `tg_id` и без id `1` |
+| `frontend/` | Mini App «Карманный пропуск»: экраны, QR `.conf`, Chart.js; `api.js` — HMAC-клиент |
 | `backend/` | FastAPI Mini App API + сборщик `awg show transfer` |
 | `bot/` | aiogram: `/start`, MenuButton WebApp, пуш |
 | `scripts/awg-peer.sh` | argv-обёртка `awg` (`shell=False`, без `showconf`) |
@@ -58,7 +58,25 @@ Compose — **вариант B**: non-root `USER 10001`, без `privileged`, б
 
 Нет маршрутов: `create-key`, `user/{telegram_id}`, `key-status/{telegram_id}`, `available-ports`.
 
-Клиент Mini App: `frontend/api.js` (`Telegram.WebApp.initData`).
+Клиент Mini App: `frontend/api.js` (`Telegram.WebApp.initData`) + экраны `frontend/app.js`.
+
+GET `/` — HTML Mini App. GET `/health` — `{status: ok}`. Статика `/assets/*`.
+
+## Экраны Mini App
+
+Визуал только **Карманный пропуск**. Один пир на пользователя. Не «Пульт оператора», не «Сетка слотов».
+
+| Экран | Кто | Что |
+| ----- | --- | --- |
+| Pending | заявка | штамп «Заявка отправлена»; без кнопки выпуска ключа |
+| Denied / revoked | отказ | короткий штамп; повтор после кулдауна 24 ч |
+| Заявки | админ | одна карточка; «Одобрить доступ» / «Отклонить» |
+| Ваш пропуск | approved / админ | QR native `.conf`, скачать файл, перевыпуск, отзыв |
+| Использование | только админ | KPI и Chart.js за 24 ч; квот нет |
+
+QR рисуется из той же строки `.conf`, что и файл. Не `vpn://`. Импорт: iOS — Add a tunnel → Create from QR code; Android — Scan QR code / Import from file. Приложение AmneziaWG (`org.amnezia.awg`).
+
+Личность только HMAC `initData`. Query `tg_id` и fallback id `1` не читаются. DOM — `textContent`, не `innerHTML`. `auth_date` старше `INITDATA_MAX_AGE_SECONDS` (86400) → 401.
 
 ## Запуск
 
