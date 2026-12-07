@@ -1,7 +1,5 @@
-version: '3.8'
-
-# Postgres and the legacy Mini App API stay on the compose network only.
-# Do not publish 5432 or 8000 — both were world-reachable with no auth.
+# Вариант B: без privileged, без host-net, без NET_ADMIN, без bind awg0.conf.
+# Postgres и дашборд не публикуются на WAN. Пароль только из env, без зашитого дефолта.
 
 services:
   postgres:
@@ -14,32 +12,51 @@ services:
     volumes:
       - postgres_data:/var/lib/postgresql/data
     restart: unless-stopped
+    # Том PGDATA в образе — режим 700 (файлы 600). Не публиковать 5432.
 
   backend:
     build: ./backend
     container_name: vpn_backend
     environment:
-      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-vpn_user}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-vpn_db}
-      API_AUTH_TOKEN: ${API_AUTH_TOKEN:-}
-      XUI_URL: ${XUI_URL:-}
-      XUI_API_TOKEN: ${XUI_API_TOKEN:-}
-      XUI_USERNAME: ${XUI_USERNAME:-}
-      XUI_PASSWORD: ${XUI_PASSWORD:-}
-      BOT_TOKEN: ${BOT_TOKEN:-}
-      APP_URL: ${APP_URL:-}
+      DATABASE_URL: ${DATABASE_URL:?set DATABASE_URL in .env}
     depends_on:
       - postgres
     restart: unless-stopped
+    # Дашборд слушает 127.0.0.1 внутри контейнера. WAN-публикации 8000 нет.
+    # SSH-туннель — позже, не через 0.0.0.0 на хосте.
 
   bot:
-    build: ./bot
+    build:
+      context: .
+      dockerfile: bot/Dockerfile
     container_name: vpn_bot
+    user: "10001:10001"
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     environment:
-      BOT_TOKEN: ${BOT_TOKEN:-}
-      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-vpn_user}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-vpn_db}
+      BOT_TOKEN: ${BOT_TOKEN:?set BOT_TOKEN in .env}
+      ADMIN_TELEGRAM_ID: ${ADMIN_TELEGRAM_ID:?set ADMIN_TELEGRAM_ID in .env}
+      DATABASE_URL: ${DATABASE_URL:?set DATABASE_URL in .env}
+      AWG_ENDPOINT: ${AWG_ENDPOINT:?set AWG_ENDPOINT in .env}
+      AWG_INTERFACE: ${AWG_INTERFACE:-awg0}
+      AWG_SUBNET: ${AWG_SUBNET:-10.9.9.0/24}
+      AWG_SERVER_ADDRESS: ${AWG_SERVER_ADDRESS:-10.9.9.1}
+      AWG_DNS: ${AWG_DNS:-1.1.1.1, 8.8.8.8}
+      AWG_MTU: ${AWG_MTU:-1280}
+      AWG_MAX_DEVICES: ${AWG_MAX_DEVICES:-3}
+      AWG_SERVER_PUBLIC_KEY: ${AWG_SERVER_PUBLIC_KEY:-}
+      AWG_PEER_WRAPPER: ${AWG_PEER_WRAPPER:-/usr/local/bin/awg-peer.sh}
+      AWG_USE_SUDO: ${AWG_USE_SUDO:-1}
+    volumes:
+      - ./scripts/awg-peer.sh:/usr/local/bin/awg-peer.sh:ro
     depends_on:
-      - backend
+      - postgres
     restart: unless-stopped
+    deploy:
+      replicas: 1
 
 volumes:
   postgres_data:
+    driver: local

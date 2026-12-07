@@ -1,14 +1,16 @@
-FROM python:3.12.3
+FROM python:3.12.3-slim
+
+RUN groupadd --gid 10001 app \
+    && useradd --uid 10001 --gid 10001 --create-home --shell /usr/sbin/nologin app
 
 WORKDIR /app
-
-RUN apt-get update && apt-get install -y gcc && rm -rf /var/lib/apt/lists/*
 
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
 COPY app/ ./app/
 
-EXPOSE 8000
+USER 10001
 
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+# Не EXPOSE 8000: это не публичный контракт. Слушаем только loopback контейнера.
+CMD ["uvicorn", "app.main:app", "--host", "127.0.0.1", "--port", "8000"]
