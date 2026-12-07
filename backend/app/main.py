@@ -6,11 +6,14 @@ import asyncio
 import logging
 import os
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.exception_handlers import http_exception_handler
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
 
 from app.collector import collector_loop
 from app.routes_admin import router as admin_router
@@ -20,6 +23,14 @@ from bot.db import configure_engine, init_db
 from bot.services.redact import install_redacting_filter
 
 log = logging.getLogger(__name__)
+
+
+def frontend_dir() -> Path:
+    here = Path(__file__).resolve()
+    for path in (here.parents[1] / "frontend", here.parents[2] / "frontend"):
+        if (path / "index.html").is_file():
+            return path
+    return here.parents[2] / "frontend"
 
 
 def _cors_origins() -> list[str]:
@@ -72,13 +83,22 @@ def create_app() -> FastAPI:
         log.exception("unhandled error")
         return JSONResponse(status_code=500, content={"detail": "internal error"})
 
+    @application.exception_handler(RequestValidationError)
+    async def invalid_request(_request: Request, _exc: RequestValidationError) -> JSONResponse:
+        return JSONResponse(status_code=422, content={"detail": "invalid request"})
+
     @application.get("/health")
     async def health() -> dict[str, str]:
         return {"status": "ok"}
 
+    static = frontend_dir()
+
     @application.get("/")
-    async def root() -> dict[str, str]:
-        return {"status": "ok"}
+    async def index() -> FileResponse:
+        return FileResponse(static / "index.html")
+
+    if static.is_dir():
+        application.mount("/assets", StaticFiles(directory=static), name="assets")
 
     return application
 

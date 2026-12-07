@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Карманный пропуск — превью 1 устройство</title>
+  <link rel="stylesheet" href="../../frontend/styles.css" />
+  <style>
+    body { padding: 24px; background: var(--page); }
+    h1 { font-family: Georgia, serif; }
+    .phones { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 22px; }
+    .device { background: var(--shell); border: 1px solid #cfc6b6; border-radius: 34px; padding: 12px 10px 14px; }
+    .preview-screen { height: 640px; border-radius: 24px; overflow: hidden; display: flex; flex-direction: column; background: var(--paper); }
+    figcaption { font-size: 12px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); margin: 0 0 10px; }
+  </style>
+</head>
+<body>
+  <h1>Карманный пропуск — 1 устройство</h1>
+  <p class="note">Превью для проверки вёрстки. Не Mini App: нет HMAC, нет query tg_id, нет трёх слотов.</p>
+  <div class="phones">
+    <figure>
+      <figcaption>Pending</figcaption>
+      <div class="device"><div class="preview-screen">
+        <div class="wa-head"><div><b>AmneziaWG</b><br><span>Mini App · пропуск</span></div></div>
+        <div class="body">
+          <span class="stamp wait">Заявка отправлена</span>
+          <div class="hero">Доступ<br>по заявке</div>
+          <p class="note">Это закрытый пропуск в AmneziaWG. Кнопки «получить ключ» нет, пока администратор не откроет доступ.</p>
+          <div class="wait-mark">ждём<br>решения</div>
+        </div>
+        <div class="cta-wrap"><button class="wide ghost" type="button">Понятно</button></div>
+      </div></div>
+    </figure>
+    <figure>
+      <figcaption>Заявки</figcaption>
+      <div class="device"><div class="preview-screen">
+        <div class="wa-head"><div><b>Заявки</b><br><span>только вам</span></div></div>
+        <div class="body">
+          <p class="note">Одна карточка — один человек. Без таблицы id.</p>
+          <div class="person">
+            <div class="name">Иван</div>
+            <p class="tid">1001</p>
+            <p>Просит ключ на одно устройство. После одобрения получит QR и файл .conf.</p>
+          </div>
+          <button class="wide ok" type="button">Одобрить доступ</button>
+          <button class="wide no" type="button">Отклонить</button>
+        </div>
+        <div class="cta-wrap"><button class="wide ok" type="button">Одобрить Ивана</button></div>
+      </div></div>
+    </figure>
+    <figure>
+      <figcaption>Ваш пропуск</figcaption>
+      <div class="device"><div class="preview-screen">
+        <div class="wa-head"><div><b>Ваш пропуск</b><br><span>одно устройство</span></div></div>
+        <div class="body">
+          <span class="stamp">Доступ открыт</span>
+          <p class="note">Один конфиг — одно устройство. Не копируйте файл на другой телефон.</p>
+          <div class="qr-wrap">
+            <canvas id="qr-demo" width="168" height="168"></canvas>
+            <div class="qr-cap">QR = native .conf, не vpn://</div>
+          </div>
+          <div class="file">
+            <div class="ext">CONF</div>
+            <div><b>amneziawg.conf</b><div class="note">Поделиться → AmneziaWG</div></div>
+          </div>
+        </div>
+        <div class="cta-wrap"><button class="wide ok" type="button">Скачать .conf</button></div>
+      </div></div>
+    </figure>
+    <figure>
+      <figcaption>Использование</figcaption>
+      <div class="device"><div class="preview-screen">
+        <div class="wa-head"><div><b>Использование</b><br><span>сутки, без квоты</span></div></div>
+        <div class="body">
+          <div class="kpi">
+            <div><strong>1.8 ГБ</strong>всего ↓ приём</div>
+            <div><strong>420 МБ</strong>всего ↑ отдача</div>
+          </div>
+          <p class="note">Суммарный трафик awg0 за 24 часа. Дельты счётчиков, не абсолют.</p>
+          <div class="chart-box"><canvas id="usage-demo"></canvas></div>
+          <div class="row"><span>Иван</span><span>1.2 ГБ</span></div>
+          <div class="row"><span>operator</span><span>510 МБ</span></div>
+          <p class="note">Одна строка на пользователя. Квот нет.</p>
+        </div>
+      </div></div>
+    </figure>
+  </div>
+  <script src="../../frontend/vendor/qrcode.min.js"></script>
+  <script src="../../frontend/vendor/chart.umd.min.js"></script>
+  <script>
+    (function () {
+      var sample = "[Interface]\\nPrivateKey = demo\\nAddress = 10.9.9.7/32\\n\\n[Peer]\\nEndpoint = 80.71.236.36:39743\\n";
+      if (typeof qrcode === "function") {
+        var qr = qrcode(0, "M");
+        qr.addData(sample);
+        qr.make();
+        var canvas = document.getElementById("qr-demo");
+        var n = qr.getModuleCount();
+        var quiet = 4;
+        var scale = Math.max(2, Math.floor(168 / (n + quiet * 2)));
+        var size = (n + quiet * 2) * scale;
+        canvas.width = size;
+        canvas.height = size;
+        var ctx = canvas.getContext("2d");
+        ctx.fillStyle = "#fff";
+        ctx.fillRect(0, 0, size, size);
+        ctx.fillStyle = "#000";
+        for (var r = 0; r < n; r++) {
+          for (var c = 0; c < n; c++) {
+            if (qr.isDark(r, c)) ctx.fillRect((c + quiet) * scale, (r + quiet) * scale, scale, scale);
+          }
+        }
+      }
+      if (typeof Chart === "function") {
+        new Chart(document.getElementById("usage-demo"), {
+          type: "bar",
+          data: {
+            labels: ["1","2","3","4","5","6","7","8"],
+            datasets: [
+              { data: [40,55,48,70,62,88,76,50], backgroundColor: "#3f7a4a" },
+              { data: [12,18,14,22,18,30,24,16], backgroundColor: "#c5d9c4" }
+            ]
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: { legend: { display: false } },
+            scales: { x: { display: false, stacked: true }, y: { display: false, stacked: true, beginAtZero: true } }
+          }
+        });
+      }
+    })();
+  </script>
+</body>
+</html>
