@@ -141,38 +141,16 @@ docker-compose logs -f bot
 
 ## API Endpoints
 
-| Метод | Enpoint | Описание |
-| ----- | ------- | -------- |
-| GET | / | Проверка работы API |
-| GET | /api/user/{telegram_id} | Информация о пользователе |
-| GET | /api/create-key | Создать VPN ключ |
-| GET | /api/available-ports | Список свободных портов |
-| GET | /api/port-status | Статистика портов |
-| GET | /api/key-status/{telegram_id} | Статус ключей |
+All `/api/*` routes require `Authorization: Bearer $API_AUTH_TOKEN`. If the token is unset, they return 503 and do not create keys. Do not publish ports 8000 or 5432.
 
-### Пример запроса на создание ключа
-
-```bash
-
-curl -X POST http://localhost:8000/api/create-key \
-    - H "Content-Type: application/json" \
-    -d '{"telegram_id": 123456789, "days": 30, "traffic_gb": 100}'
-
-```
-
-### Пример ответа
-
-```json
-
-{
-    "success": true,
-    "message": "VPN ключ создан на порту 443",
-    "connection_string": "vless://uuid@server.com:443?...",
-    "port": 443,
-    "expires_at": "2025-01-15T12:00:00"
-}
-
-```
+| Метод | Endpoint | Описание |
+| ----- | -------- | -------- |
+| GET | / | Liveness only |
+| GET | /api/user/{telegram_id} | Информация о пользователе (auth) |
+| POST | /api/create-key | Создать VPN ключ (auth) |
+| GET | /api/available-ports | Список свободных портов (auth) |
+| GET | /api/port-status | Статистика портов (auth) |
+| GET | /api/key-status/{telegram_id} | Статус ключей (auth) |
 
 ## Переменные окружения
 
@@ -200,7 +178,7 @@ vpn-telegram-bot/
 │   ├── style.css            # Styles
 │   └── app.js               # Frontend logic
 ├── docker-compose.yml
-├── .env
+├── .env.example
 ├── .gitignore
 └── README.md
 
@@ -220,24 +198,4 @@ MIT License
 
 ### Файл: `C:\vpn-bot\.env.example`
 
-```env
-# Database
-DATABASE_URL=postgresql+asyncpg://vpn_user:vpn_pass@postgres:5432/vpn_db
-
-# 3X-UI Panel
-XUI_URL=http://your-server-ip:54321
-XUI_API_TOKEN=your_api_token_here
-XUI_USERNAME=admin
-XUI_PASSWORD=your_password
-
-# Telegram Bot
-BOT_TOKEN=your_bot_token_from_botfather
-
-# App URL
-APP_URL=http://localhost:8000
-
-# Port Range
-MIN_PORT=10
-MAX_PORT=2000
-
-```
+See `.env.example` (placeholders only). Do not commit `.env`. Use a unique `POSTGRES_PASSWORD` and `API_AUTH_TOKEN`; never `vpn_pass` or panel `admin`/`admin` on a VPS.

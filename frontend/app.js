@@ -1,12 +1,16 @@
 const tg = window.Telegram.WebApp;
 tg.expand();
 
-const urlParams = new URLSearchParams(window.location.search);
-const telegramId = urlParams.get('tg_id') || 1;
+// Never take telegram_id from the query string (spoofable) and never default to 1.
+const telegramId = tg.initDataUnsafe?.user?.id || null;
 
 const API_URL = window.location.origin;
 
 async function loadUserKeys() {
+    if (!telegramId) {
+        document.getElementById('keysList').innerHTML = '<div class="loading"> Нет Telegram-сессии </div>';
+        return;
+    }
     try {
         const responce = await fetch(`${API_URL}/api/user/${telegramId}`);
         const data = await responce.json();
@@ -64,6 +68,14 @@ function renderKeys(keys) {
 }
 
 async function createNewKey() {
+    if (!telegramId) {
+        tg.showPopup({
+            title: 'Ошибка',
+            message: 'Нет Telegram-сессии',
+            buttons: [{type: 'ok'}]
+        });
+        return;
+    }
     tg.showPopup({
         title: 'Создание ключа',
         message: 'Выберите срок действия:',

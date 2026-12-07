@@ -11,7 +11,11 @@ from app.models import User, VPNKey, Base
 from app.config import Config
 
 
-engine = create_async_engine(Config.DATABASE_URL, echo=True)
+# echo=False: SQLAlchemy echo dumps bound params, including connection_string / UUIDs.
+if not Config.DATABASE_URL:
+    raise RuntimeError("DATABASE_URL is required")
+
+engine = create_async_engine(Config.DATABASE_URL, echo=False)
 AsyncSessionLocal = sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
 
 

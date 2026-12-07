@@ -1,15 +1,16 @@
 version: '3.8'
 
+# Postgres and the legacy Mini App API stay on the compose network only.
+# Do not publish 5432 or 8000 — both were world-reachable with no auth.
+
 services:
   postgres:
     image: postgres:15-alpine
     container_name: vpn_postgres
     environment:
-      POSTGRES_DB: vpn_db
-      POSTGRES_USER: vpn_user
-      POSTGRES_PASSWORD: vpn_pass
-    ports:
-      - "5432:5432"
+      POSTGRES_DB: ${POSTGRES_DB:-vpn_db}
+      POSTGRES_USER: ${POSTGRES_USER:-vpn_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
     volumes:
       - postgres_data:/var/lib/postgresql/data
     restart: unless-stopped
@@ -17,8 +18,15 @@ services:
   backend:
     build: ./backend
     container_name: vpn_backend
-    ports:
-      - "8000:8000"
+    environment:
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-vpn_user}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-vpn_db}
+      API_AUTH_TOKEN: ${API_AUTH_TOKEN:-}
+      XUI_URL: ${XUI_URL:-}
+      XUI_API_TOKEN: ${XUI_API_TOKEN:-}
+      XUI_USERNAME: ${XUI_USERNAME:-}
+      XUI_PASSWORD: ${XUI_PASSWORD:-}
+      BOT_TOKEN: ${BOT_TOKEN:-}
+      APP_URL: ${APP_URL:-}
     depends_on:
       - postgres
     restart: unless-stopped
@@ -26,6 +34,9 @@ services:
   bot:
     build: ./bot
     container_name: vpn_bot
+    environment:
+      BOT_TOKEN: ${BOT_TOKEN:-}
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-vpn_user}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-vpn_db}
     depends_on:
       - backend
     restart: unless-stopped

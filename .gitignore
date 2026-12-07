@@ -22,6 +22,15 @@ build/
 .env
 .env.local
 .env.production
+.env.*
+!.env.example
+
+*.conf
+*.key
+*.pem
+id_rsa
+id_rsa.pub
+awg0.conf
 
 .vscode/
 .idea/

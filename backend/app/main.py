@@ -16,13 +16,12 @@
 # - GET  /api/key-status/{telegram_id} - Статус ключей пользователя
 # """
 
-from fastapi import FastAPI, HTTPException
+from fastapi import Depends, FastAPI, Header, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
 from pydantic import BaseModel
-from typing import Optional, List
+from typing import Optional
 from datetime import datetime
-import os
+import hmac
 
 from app.database import(
     init_db, get_or_create_user, get_user_keys, create_vpn_key_record, get_used_ports, get_available_port
@@ -36,14 +35,39 @@ app = FastAPI(
     version="1.0.0"
 )
 
-# ===== Настройка CORS (разрешаем запросы с любых источников) =====
+# CORS is not "*". The Mini App path is unauthenticated and should not be
+# reachable from arbitrary browsers. Empty APP_URL means no browser origins.
+_cors_origins = [Config.APP_URL] if Config.APP_URL else []
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_origins=_cors_origins,
+    allow_credentials=False,
+    allow_methods=["GET", "POST"],
+    allow_headers=["Authorization", "Content-Type"],
 )
+
+
+def _bearer_matches(presented: str, expected: str) -> bool:
+    if not presented or not expected:
+        return False
+    if len(presented) != len(expected):
+        return False
+    return hmac.compare_digest(presented, expected)
+
+
+async def require_api_auth(authorization: Optional[str] = Header(None)):
+    """Fail closed: no token configured means the API does not mint or list keys."""
+    expected = Config.API_AUTH_TOKEN
+    if not expected:
+        raise HTTPException(
+            status_code=503,
+            detail="API disabled until API_AUTH_TOKEN is set",
+        )
+    if not authorization or not authorization.startswith("Bearer "):
+        raise HTTPException(status_code=401, detail="Unauthorized")
+    presented = authorization[len("Bearer "):].strip()
+    if not _bearer_matches(presented, expected):
+        raise HTTPException(status_code=401, detail="Unauthorized")
 
 # Создаем экземпляр для работы с 3X-UI
 xui_api=XUIApi()
@@ -68,26 +92,19 @@ class KeyResponce(BaseModel):
 
 @app.on_event("startup")
 async def startup_event():
-    """Выполняется при запуске сервера"""
-    print(f"Запуск API сервера...")
+    if not Config.DATABASE_URL:
+        raise RuntimeError("DATABASE_URL is required")
     await init_db()
-    print("База данных подлючена")
-    print(f"Диапазон портов: {Config.MIN_PORT} - {Config.MAX_PORT}")
-    print(f"API доступен: http://localhoast:8000")
 
 # ===== ЭНДПОИНТЫ API =====
 
 @app.get("/")
 async def root():
-    """Проверка работоспособности"""
-    return {
-        "message": "VPN Bot API is running",
-        "status": "active",
-        "port_range": f"{Config.MIN_PORT}-{Config.MAX_PORT}"
-    }
+    """Liveness only — no port map, no secrets."""
+    return {"status": "ok"}
 
 @app.get("/api/user/{telegram_id}")
-async def get_user_info(telegram_id: int):
+async def get_user_info(telegram_id: int, _: None = Depends(require_api_auth)):
     """Получить информацию о пользователе и его ключах"""
     user = await get_or_create_user(telegram_id)
     keys = await get_user_keys(telegram_id)
@@ -112,7 +129,7 @@ async def get_user_info(telegram_id: int):
 
 
 @app.post("/api/create-key", response_model=KeyResponce)
-async def create_key(request: KeyRequest):
+async def create_key(request: KeyRequest, _: None = Depends(require_api_auth)):
     """Создать новый VPN ключ"""
     try:
         available_port = await get_available_port()
@@ -169,12 +186,11 @@ async def create_key(request: KeyRequest):
     except HTTPException:
         raise
 
-    except Exception as e:
-        print(f"Ошибка: {e}")
-        return HTTPException(status_code=500, detail=str(e))
+    except Exception:
+        raise HTTPException(status_code=500, detail="Key creation failed")
     
 @app.get("/api/available-ports")
-async def get_available_ports_list():
+async def get_available_ports_list(_: None = Depends(require_api_auth)):
     """Получить список первых 20 свободных портов"""
     used_ports = await get_used_ports()
     used_set = set(used_ports)
@@ -199,7 +215,7 @@ async def get_available_ports_list():
     }
 
 @app.get("/api/port-status")
-async def get_port_status():
+async def get_port_status(_: None = Depends(require_api_auth)):
     """Статистика использования портов (с учётом исключённых)"""
     used_ports = await get_used_ports()
     used_set = set(used_ports)
@@ -224,7 +240,7 @@ async def get_port_status():
 
 
 @app.get("/api/key-status/{telegram_id}")
-async def check_key_status(telegram_id: int):
+async def check_key_status(telegram_id: int, _: None = Depends(require_api_auth)):
     """Проверить статус ключей пользователя"""
     keys = await get_user_keys(telegram_id)
 
@@ -244,4 +260,4 @@ async def check_key_status(telegram_id: int):
 
 if __name__ == '__main__':
     import uvicorn
-    uvicorn.run(app, host="0.0.0.0", port=8000, reload=True)
+    uvicorn.run(app, host="127.0.0.1", port=8000, reload=True)
